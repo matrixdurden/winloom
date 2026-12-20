@@ -42,14 +42,15 @@
       case 'ready': return t(`winloom ${u.latest} is ready`, `winloom ${u.latest} hazır`)
       case 'available': return t(`winloom ${u.latest} is out`, `winloom ${u.latest} çıktı`)
       case 'error': return t('Could not look for updates', 'Güncellemeye bakılamadı')
-      default: return t(`winloom ${app.snap.version} is up to date`, `winloom ${app.snap.version} güncel`)
+      case 'latest': return t(`winloom ${app.snap.version} is up to date`, `winloom ${app.snap.version} güncel`)
+      default: return `winloom ${app.snap.version}`
     }
   })
   const updateSub = $derived.by(() => {
     if (!u.enabled) return t('Only the installed winloom updates itself', 'Yalnızca kurulu winloom kendini günceller')
     if (u.phase === 'error') return u.error ?? undefined
     if (u.phase === 'ready') return t('It installs the next time winloom starts', 'winloom bir sonraki açılışta kurar')
-    return u.checked ? t(`Checked ${ago(u.checked)}`, `Son bakış ${ago(u.checked)}`) : undefined
+    return u.checked ? t(`Checked ${ago(u.checked)}`, `Son bakış ${ago(u.checked)}`) : t('Looks for a new version a little after it starts', 'Açıldıktan biraz sonra yeni sürüme bakar')
   })
   /** Yayın notlarının madde satırları. */
   const notes = $derived((u.notes ?? '').split('\n').map((l) => l.replace(/^\s*[-*]\s+/, '').replace(/\*\*/g, '').trim()).filter((l) => l && !l.startsWith('#')).slice(0, 6))

@@ -251,8 +251,19 @@ pub fn apply(data: &Path, args: &[String]) -> bool {
     }
     let _ = std::fs::remove_dir_all(&dir);
     log!("güncelleme: {} → {version}", env!("CARGO_PKG_VERSION"));
-    let mut next: Vec<String> = args.iter().filter(|a| *a != "--updated").cloned().collect();
-    next.push("--updated".into());
+    // Yeni sürüm bu süreç bitince açılır: eski dosyaları o zaman silebilir.
+    let mut next: Vec<String> = Vec::new();
+    let mut rest = args.iter();
+    while let Some(a) = rest.next() {
+        match a.as_str() {
+            "--updated" => {}
+            "--wait-pid" => {
+                rest.next();
+            }
+            _ => next.push(a.clone()),
+        }
+    }
+    next.extend(["--updated".into(), "--wait-pid".into(), std::process::id().to_string()]);
     match std::process::Command::new(here.join("winloom.exe")).args(&next).spawn() {
         Ok(_) => true,
         Err(e) => {

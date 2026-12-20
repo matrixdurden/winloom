@@ -4,12 +4,6 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
-# Testler modüllerde; bu ikili WebView2Loader.dll yanında olmadan açılmaz.
-[[bin]]
-name = "winloom"
-path = "src/main.rs"
-test = false
-
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
@@ -20,6 +14,8 @@ serde_json.workspace = true
 tauri = { version = "2", features = ["tray-icon", "image-png", "protocol-asset", "custom-protocol"] }
 tauri-plugin-single-instance = "2"
 tauri-plugin-notification = "2"
+# Güncelleme paketini açmak için.
+zip = { version = "9.10.0", default-features = false, features = ["deflate"] }
 
 # Modüller: yeni modül buraya ve src/registry.rs'ye birer satır.
 audio = { path = "../crates/modules/audio" }
@@ -39,6 +35,7 @@ features = [
     "Win32_Storage_FileSystem",
     "Win32_System_Com",
     "Win32_System_Registry",
+    "Win32_System_Threading",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ]

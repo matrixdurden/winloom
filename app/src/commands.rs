@@ -153,3 +153,17 @@ pub fn uninstall_now(hub: &Arc<Hub>) -> Result<(), String> {
     hub.app.exit(0);
     Ok(())
 }
+
+/// Güncellemeye şimdi bakar; `download`: yeni sürüm varsa indirir.
+#[tauri::command]
+pub async fn update_check(hub: H<'_>, download: bool) -> Result<(), String> {
+    let hub = hub.inner().clone();
+    off(move || crate::update::check_now(&hub, download)).await
+}
+
+/// İndirilmiş güncellemeyi kurmak için yeniden başlar.
+#[tauri::command]
+pub async fn update_restart(hub: H<'_>) -> Result<(), String> {
+    let hub = hub.inner().clone();
+    off(move || crate::update::restart(&hub)).await
+}

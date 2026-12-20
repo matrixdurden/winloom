@@ -1,4 +1,5 @@
 import type { MockModule } from './index'
+import { tr } from './lang'
 
 const base = { name: '', on: true, mode: 'hold', kind: 'click', button: 'left', double: false, up: false, send: '', steps: [], rate: 10, jitter: 0, press: 0, limit: 0, place: null, app: '' }
 const s: any = {
@@ -7,7 +8,7 @@ const s: any = {
 }
 export default {
   state: () => s,
-  summary: () => ({ value: 'Hazır', detail: 'F6, Mouse4', tone: 'plain' }),
+  summary: () => ({ value: tr('Hazır', 'Ready'), detail: 'F6, Mouse4', tone: 'plain' }),
   async call(method, args, push) {
     if (method === 'on') s.config.on = args.on
     if (method === 'save') s.config.triggers = args.id ? s.config.triggers.map((x: any) => (x.id === args.id ? args : x)) : [...s.config.triggers, { ...args, id: 9 }]

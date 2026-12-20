@@ -1,5 +1,6 @@
 import type { WallpaperState } from '../modules/wallpaper/list'
 import type { MockModule } from './index'
+import { tr } from './lang'
 
 const s: WallpaperState = {
   plan: 'one',
@@ -21,7 +22,7 @@ let code = 'void mainImage(out vec4 c, in vec2 p) { vec2 u = p / iResolution.xy;
 
 export default {
   state: () => s,
-  summary: () => ({ value: 'Canlı', detail: '30 fps', tone: 'good' }),
+  summary: () => ({ value: tr('Canlı', 'Live'), detail: '30 fps', tone: 'good' }),
   call(method, a) {
     if (method === 'config') Object.assign(s, a)
     if (method === 'pick') s.picks[a.slot] = a.id

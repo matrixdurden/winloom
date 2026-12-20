@@ -1,4 +1,5 @@
 import type { MockModule } from './index'
+import { tr } from './lang'
 
 const config: any = {
   gear: 1, auto: true, low: 30, high: 80, heavy: ['RobloxPlayerBeta.exe'], gpu: [{ exe: 'C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe' }],
@@ -13,7 +14,7 @@ export default {
     status: { ac: false, percent: 63 }, watts: 9.8, left: 214, to_full: null, full_minutes: [null, 342, 571], health: { full: 58704, design: 70070, cycles: 125 },
     rates: [48, 60, 120, 144], hz: 144, heavy_now: ['RobloxPlayerBeta'], top: [['brave', 6.2], ['claude', 2.4], ['explorer', 0.6]], config,
   }),
-  summary: () => ({ value: '%63', detail: 'Dışarıda', tone: 'plain' }),
+  summary: () => ({ value: tr('%63', '63%'), detail: tr('Dışarıda', 'On battery'), tone: 'plain' }),
   call(method, args) {
     if (method === 'gear') config.gear = args.gear
     if (method === 'config') Object.assign(config, args)

@@ -5,6 +5,7 @@
 //!   winloom --page <modül>      o sayfada açar
 //!   winloom --quit              çalışan kopyayı kapatır
 //!   winloom --uninstall         kaldırır
+//!   winloom --wait-pid <n>      önceki kopya kapanınca açılır (güncelleme sonrası yeniden başlatma)
 //!   winloom <modül> <komut>     modülün penceresiz işi (yönetici izniyle yapılanlar)
 #![windows_subsystem = "windows"]
 
@@ -15,10 +16,11 @@ mod prefs;
 mod registry;
 mod setup;
 mod tray;
+mod update;
 
 use std::sync::Arc;
 use tauri::Manager;
-use winloom_core::{Store, lang, log};
+use winloom_core::{Host, Store, lang, log, t};
 
 fn data_dir() -> std::path::PathBuf {
     // Denemeler gerçek ayarlara dokunmasın diye başka bir klasör verilebilir.
@@ -50,8 +52,14 @@ fn main() {
     }
 
     let has = |flag: &str| args.iter().any(|a| a == flag);
+    // Yeniden başlatılan kopya öncekinin kapanmasını bekler; hazır güncelleme modüller açılmadan kurulur.
+    update::wait_for(&args);
+    if !has("--quit") && !has("--uninstall") && update::apply(&dir, &args) {
+        return;
+    }
     let (hidden, uninstall, quit) = (has("--hidden"), has("--uninstall"), has("--quit"));
     let page = page_of(&args);
+    let updated = has("--updated");
     let mut builder = tauri::Builder::default();
     // Deneme kopyası (WINLOOM_DATA) kurulu winloom'un yanında çalışabilsin.
     if std::env::var_os("WINLOOM_DATA").is_none() {
@@ -85,6 +93,8 @@ fn main() {
             commands::backup,
             commands::restore,
             commands::uninstall,
+            commands::update_check,
+            commands::update_restart,
         ])
         .setup(move |app| {
             let hub = hub::Hub::new(app.handle().clone(), dir, prefs);
@@ -114,6 +124,10 @@ fn main() {
                 hub.start_all();
                 tray::refresh(&hub);
                 hub.changed();
+                if updated {
+                    hub.notify(&format!("winloom {}", env!("CARGO_PKG_VERSION")), t!("Updated. What is new is on GitHub.", "Güncellendi. Yenilikler GitHub'da."));
+                }
+                update::start(&hub);
             });
             Ok(())
         })

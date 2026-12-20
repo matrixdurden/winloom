@@ -1,5 +1,6 @@
 import type { Decision, Mode, Plan, Schedule, TunnelState } from '../modules/tunnel/types'
 import type { MockModule } from './index'
+import { tr } from './lang'
 
 const config: TunnelState['config'] = {
   schedule: {
@@ -82,7 +83,7 @@ export default {
     config,
     plan: plan(),
   }),
-  summary: () => ({ value: mode === 'off' ? 'Kapalı' : mode.toUpperCase(), detail: 'Okul', tone: mode === 'off' ? 'plain' : 'good' }),
+  summary: () => ({ value: mode === 'off' ? tr('Kapalı', 'Off') : mode.toUpperCase(), detail: tr('Okul', 'School'), tone: mode === 'off' ? 'plain' : 'good' }),
   actions: (['vpn', 'dpi', 'off'] as const).map((m) => ({ method: 'mode', args: { mode: m }, title: { en: `Tunnel: ${m}`, tr: `Tünel: ${m === 'off' ? 'kapat' : m.toUpperCase()}` }, tray: true })),
   tick() {
     const x = mode === 'off' ? 0 : 1

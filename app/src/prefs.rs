@@ -31,6 +31,8 @@ pub struct Prefs {
     /// Kenar çubuğundaki sıra (boşsa `registry` sırası).
     pub order: Vec<String>,
     pub autostart: bool,
+    /// Yeni sürüm kendiliğinden indirilsin (kurulum yeniden başlarken).
+    pub auto_update: bool,
     /// Tema: biçimini arayüz bilir (`ui/src/lib/theme.ts`).
     pub theme: Value,
     pub shortcuts: Vec<Shortcut>,
@@ -48,6 +50,7 @@ impl Default for Prefs {
             order: Vec::new(),
             // Düzen ve kısayollar winloom açıkken çalışır; Ayarlar'dan kapatılabilir.
             autostart: true,
+            auto_update: true,
             theme: Value::Null,
             shortcuts: Vec::new(),
             size: (1120.0, 740.0),

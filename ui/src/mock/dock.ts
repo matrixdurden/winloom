@@ -1,6 +1,7 @@
 // Sahte dock: sayfa ve `?view=dock` penceresi tarayıcıda denenebilsin.
 import type { DockState, Item } from '../modules/dock/types'
 import type { MockModule } from './index'
+import { tr } from './lang'
 
 const art = (hue: number, letter: string) =>
   'data:image/svg+xml,' +
@@ -36,7 +37,7 @@ const names: Record<number, string> = { 1: 'Haberler', 2: 'Posta kutusu', 3: 'wi
 
 export default {
   state: () => structuredClone(state),
-  summary: () => ({ value: '4 uygulama açık', detail: 'görev çubuğunun yerinde', tone: 'plain' }),
+  summary: () => ({ value: tr('4 uygulama açık', '4 apps open'), detail: tr('görev çubuğunun yerinde', 'in place of the taskbar'), tone: 'plain' }),
   actions: [{ method: 'taskbar', args: {}, title: { en: 'Dock: show or hide the Windows taskbar', tr: 'Dock: Windows görev çubuğunu göster ya da sakla' }, tray: true }],
   call(method, args) {
     const it = state.items.find((i) => i.id === args.id)

@@ -1,4 +1,5 @@
 import type { MockModule } from './index'
+import { tr } from './lang'
 
 const config: any = { always_save: false, always_copy: true, cursor: false, notify: true, delay: 0 }
 function picture(w: number, h: number, hue: number) {
@@ -15,7 +16,7 @@ function picture(w: number, h: number, hue: number) {
 }
 export default {
   state: () => ({ config, folder: 'C:\\Users\\sen\\Pictures\\Ekran görüntüleri', again: true, pins: 1 }),
-  summary: () => ({ value: 'Hazır', detail: 'Ekran görüntüleri', tone: 'plain' }),
+  summary: () => ({ value: tr('Hazır', 'Ready'), detail: tr('Ekran görüntüleri', 'Screenshots'), tone: 'plain' }),
   call(method, args) {
     if (method === 'config') Object.assign(config, args)
     if (method === 'recent') return [10, 120, 220].map((h, i) => ({ path: `C:\\${i}.png`, name: `2026-12-20 1${i}.04.11`, url: picture(480, 300, h) }))

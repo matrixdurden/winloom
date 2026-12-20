@@ -1,52 +1,166 @@
 <p align="center"><img src="app/icons/128.png" width="96" alt=""></p>
 <h1 align="center">winloom</h1>
-<p align="center">Your Windows tools in one app. <a href="README.tr.md">Türkçe</a></p>
+<p align="center">Your Windows tools in one app. Turn on what you need; what you turn off leaves no trace.</p>
+<p align="center">
+  <a href="https://github.com/matrixdurden/winloom/releases/latest"><img src="https://img.shields.io/github/v/release/matrixdurden/winloom?label=version&color=e2654a" alt="Latest version"></a>
+  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-2b2b2b" alt="Windows 10 and 11">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2b2b2b" alt="MIT license"></a>
+  · <a href="README.tr.md">Türkçe</a>
+</p>
+
+<p align="center"><img src="docs/img/home.png" width="860" alt="winloom's home page: the VPN status and weekly plan, with cards for sound, battery, clicker and dock"></p>
+
+## Install
+
+Open PowerShell and paste:
+
+```powershell
+irm https://github.com/matrixdurden/winloom/raw/main/install.ps1 | iex
+```
+
+It downloads the latest release, checks its SHA-256 and installs it into `%LOCALAPPDATA%\Programs\winloom`. No
+administrator rights, no setup wizard. Running the same line again repairs or updates it.
+
+**It updates itself.** winloom looks at its GitHub releases every few hours, downloads a new version in the background,
+verifies it, and installs it the next time it starts, or right away from *Settings › Updates*. Nothing changes while
+you work, and an update that fails puts the old files back.
+
+## Why
 
 Every small need on Windows tends to bring its own program, tray icon and leftovers. In winloom each tool is a
-**module**: turn on the ones you want, and the rest neither run nor show up. A module you turn off puts back what it
-changed on the system.
+**module**. Turn on the ones you want; the rest neither run nor show up. A module you turn off puts back what it
+changed: the taskbar, your wallpaper, your power settings.
 
 ## Modules
 
-| | |
-| --- | --- |
-| **VPN** | Runs [tunnel](https://github.com/matrixdurden/tunnel): VPN, DPI or off. A weekly plan, special dates, and rules by network and by app |
-| **Screenshot** | Freezes the screen; pick an area or a window, draw on it, copy, save, or pin it to the screen |
-| **Dock** | A dock and a top bar in place of the taskbar |
-| **Wallpaper** | Videos, pictures and slideshows, separately for each screen |
-| **Sound** | Switch devices with one key, set the volume and output per app, save presets |
-| **Soundboard** | Plays sounds straight into your microphone, with no virtual microphone |
-| **Lights** | Matches your lights to the screen, the music or the hour |
-| **Battery** | Three gears: plugged in, out, survival. Learns the time left from how you use it |
-| **Clicker** | Repeats a click, the wheel, a key or a recording while you hold a key |
+### VPN and anti-censorship
 
-## The weekly plan
+<img src="docs/img/vpn.png" width="430" align="right" alt="VPN page">
 
-Give each day a mode: VPN, DPI, off or free. Add hours within a day and special dates, or rules such as "VPN on the
-school Wi-Fi" and "DPI while this game runs". When you pick a mode by hand, the plan waits until its next change, or for
-as long as you choose. If the server does not answer, it can fall back to DPI.
+Runs [tunnel](https://github.com/matrixdurden/tunnel): **VPN**, **DPI** (past the filter, over your own connection)
+or **off**.
 
-Windows asks for administrator permission **once**, so the mode can change while you are away.
+- A **weekly plan**: give each day a mode, split days into hours, add special dates.
+- **Rules** such as "VPN on the school Wi-Fi" and "DPI while this game runs".
+- A mode picked by hand holds until the plan's next change, or for as long as you choose.
+- Falls back to DPI when the server does not answer.
+- Live speed, data used by day and by app, and a network test.
+- Windows asks for administrator permission **once**, so the mode can change while you are away.
 
-## Appearance
+<br clear="right">
 
-Eight themes to start from; the background, accent, density, corners, font, transparency and weave each have their own
-setting. Themes can be shared as files.
+### Sound
 
-## Build
+<img src="docs/img/sound.png" width="430" align="right" alt="Sound page">
 
-Built for Windows from inside WSL (`x86_64-pc-windows-gnu`, MinGW, Node 22+, Rust 1.90+).
+- Switch the output or the microphone with one key; mute every microphone at once.
+- Volume and output device **for each app**.
+- Presets such as "headphones + headset mic" or "speakers + webcam mic".
+- Pauses the music when the headphones are unplugged.
 
-```bash
-make test      # checks
-make build     # winloom.exe + WebView2Loader.dll
-make install   # %LOCALAPPDATA%\Programs\winloom; no administrator rights
-```
+<br clear="right">
 
-Writing a module: [docs/MODUL.md](docs/MODUL.md) (Turkish).
+### Soundboard
+
+<img src="docs/img/soundboard.png" width="430" align="right" alt="Soundboard page">
+
+- Plays sounds **straight into your microphone**, with no virtual microphone driver.
+- A shortcut for each sound, folders, and a filter.
+- Saves the last 10 seconds of what you heard as a new sound.
+- Finds new sounds to add.
+
+<br clear="right">
+
+### Screenshot
+
+<img src="docs/img/screenshot.png" width="430" align="right" alt="Screenshot page">
+
+- Freezes the screen: drag an area or click a window.
+- Draw on it: pen, marker, line, arrow, box, circle, text, numbered steps and blur.
+- Copy it, save it, or **pin** it on top of everything.
+- The same area again, the whole screen, a delay, the pointer.
+
+<br clear="right">
+
+### Dock
+
+<img src="docs/img/dock.png" width="430" align="right" alt="Dock page">
+
+- A dock in place of the taskbar, on one screen or on each.
+- Pinned and open apps, badges, folders that open as a stack.
+- Network, volume, battery, the clock and hidden icons.
+- Size, edge, magnifier, and whether it keeps its space, steps aside or hides. The taskbar comes back when the dock
+  closes, even if winloom crashes.
+
+<br clear="right">
+
+### Battery
+
+<img src="docs/img/battery.png" width="430" align="right" alt="Battery page">
+
+- Three gears: **plugged in**, **out** and **survival**, picked by themselves as you plug in and out.
+- Learns how long a charge lasts from how you use it.
+- Rules for apps: a game gets full power, a browser the efficient graphics.
+- Warns when it runs low, and tells you when to unplug to keep the battery healthy.
+
+<br clear="right">
+
+### Lights
+
+<img src="docs/img/lights.png" width="430" align="right" alt="Lights page">
+
+- Colour, brightness, effects and scenes for your Bluetooth lights.
+- Follow the screen or the music, or change by the hour.
+
+<br clear="right">
+
+### Clicker
+
+<img src="docs/img/clicker.png" width="430" align="right" alt="Clicker page">
+
+- Repeats a click, the wheel, a key or a recording while you hold a key, or until you press it again.
+- Speed and limits; triggers that work only in one app.
+
+<br clear="right">
+
+### Wallpaper
+
+- Videos, pictures, slideshows and shaders behind your icons, separately for each screen.
+- One for the day and one for the night, or one for each weekday.
+- Clocks and widgets on the desktop.
+- Rests when a window covers the desktop or when you are on battery.
+
+## Make it yours
+
+<img src="docs/img/themes.png" width="430" align="right" alt="Appearance page">
+
+- Eight themes to start from, dark and light.
+- Accent, background, depth, contrast, density, corners, font, transparency and the loom weave each have their own
+  setting.
+- Themes can be shared as files.
+- Global shortcuts for any module's action; Ctrl K searches every page and setting.
+- English and Turkish.
+
+<br clear="right">
 
 ## Uninstall
 
-Settings › Uninstall, or Windows' list of apps. Settings, tasks and registry entries go too; `tunnel` stays.
+*Settings › Uninstall*, or Windows' list of apps. Settings, scheduled tasks and registry entries go too. The `tunnel`
+program stays; `tunnel remove` takes it away.
+
+## Build
+
+Built for Windows from inside WSL (Rust 1.90+, MinGW for `x86_64-pc-windows-gnu`, Node 22+) with Tauri 2, Rust and
+Svelte 5.
+
+```bash
+make ui        # the interface in a browser, with a fake back end
+make test      # checks and tests
+make install   # build and install into %LOCALAPPDATA%\Programs\winloom
+make release   # publish v<version> on GitHub, with docs/notes/<version>.md as its notes
+```
+
+Writing a module: [docs/MODUL.md](docs/MODUL.md) (Turkish). What changed in each version:
+[releases](https://github.com/matrixdurden/winloom/releases).
 
 [MIT](LICENSE)

@@ -11,7 +11,7 @@ export interface MockModule {
   tick?: () => void
 }
 
-const files = import.meta.glob<{ default: MockModule }>(['./*.ts', '!./index.ts'], { eager: true })
+const files = import.meta.glob<{ default: MockModule }>(['./*.ts', '!./index.ts', '!./lang.ts'], { eager: true })
 const mocks = Object.fromEntries(Object.entries(files).map(([path, m]) => [path.slice(2, -3), m.default]))
 const listeners = new Map<string, ((p: unknown) => void)[]>()
 const emit = (event: string, p: unknown) => listeners.get(event)?.forEach((f) => f(structuredClone(p)))
@@ -22,10 +22,20 @@ const prefs: Prefs = {
   on: params.has('empty') ? [] : Object.keys(mocks),
   order: [],
   autostart: true,
+  auto_update: true,
   theme: JSON.parse(localStorage.theme ?? 'null'),
   shortcuts: [{ module: 'tunnel', method: 'mode', args: { mode: 'vpn' }, keys: 'Ctrl+Alt+V' }],
   welcomed: !params.has('first'),
 }
+const update = {
+  phase: params.has('update') ? 'ready' : 'latest',
+  latest: params.has('update') ? '1.1.0' : null,
+  notes: '- VPN: haftalık düzende yeni gün görünümü\n- Ses paneli: ses aramada önizleme',
+  url: 'https://github.com/matrixdurden/winloom/releases/latest',
+  error: null,
+  checked: Math.floor(Date.now() / 1000) - 3600,
+  enabled: true,
+} as Snapshot['update']
 const snapshot = (): Snapshot => ({
   version: '1.0.0',
   turkish: prefs.language !== 'en',
@@ -33,6 +43,7 @@ const snapshot = (): Snapshot => ({
   dir: 'C:\\Users\\sen\\AppData\\Roaming\\winloom',
   prefs,
   shortcut_errors: prefs.shortcuts.map(() => null),
+  update: { ...update },
   modules: Object.entries(mocks).map(([id, m]) => {
     const on = prefs.on.includes(id)
     return { id, on, error: null, state: on ? m.state() : null, summary: on ? m.summary() : null, actions: on ? (m.actions ?? []) : [] }
@@ -71,6 +82,14 @@ export async function invoke(command: string, args: any): Promise<unknown> {
       Object.assign(prefs, args.patch)
       if (args.patch.theme) localStorage.theme = JSON.stringify(args.patch.theme)
       return emit('app', snapshot())
+    case 'update_check':
+      Object.assign(update, { phase: 'checking' })
+      emit('app', snapshot())
+      await new Promise((r) => setTimeout(r, 800))
+      Object.assign(update, { phase: 'ready', latest: '1.1.0', checked: Math.floor(Date.now() / 1000) })
+      return emit('app', snapshot())
+    case 'update_restart':
+      return location.reload()
     case 'logs':
       return ['2026-12-20 18:00:00 winloom 1.0.0 açıldı']
     case 'backup':

@@ -9,6 +9,17 @@ Windows araçları tek uygulamada. Tauri 2 + Rust + Svelte 5; WSL içinde Window
 - Tek pencere. Sayfa başlığında yalnızca simge ve ad; alt ekranlar sekme; her sayfa `$kit` parçalarıyla kurulur.
 - `svelte-check` 0 hata, 0 uyarı verir.
 
+## Yeni bir şey eklenince
+
+Kullanıcının göreceği her yenilikte, aynı commit'te:
+
+- `README.md` ve `README.tr.md`'deki özellik listesi güncellenir (ikisi aynı şeyi söyler). Görünüşü değiştiyse
+  `docs/img/`'deki görüntü sahte arka uçla, `?page=<sayfa>&lang=en`, 1180×760 yeniden alınır.
+- `docs/notes/<sürüm>.md`'ye bir madde eklenir; yoksa `Cargo.toml`'daki sürüm artırılarak açılır.
+
+Yayın: `make release`. Paket adları (`winloom-windows-x64.zip`, `SHA256SUMS`) güncelleyici (`app/src/update.rs`) ve
+`install.ps1` ile birlikte değişir; eski kurulumlar bu adlara bakar.
+
 ## tunnel
 
 VPN sayfası kurulu `tunnel.exe`'yi (github.com/matrixdurden/tunnel) yönetir; onun kodunu içermez.

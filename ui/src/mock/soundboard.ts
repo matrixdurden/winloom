@@ -1,5 +1,6 @@
 import type { BoardState, Sound } from '../modules/soundboard/types'
 import type { MockModule } from './index'
+import { tr } from './lang'
 
 const sound = (id: number, name: string, more: Partial<Sound> = {}): Sound => ({ id, name, file: `${name}.mp3`, key: '', category: '', volume: 1, start: 0, end: 0, looped: false, duration: 1 + (id % 7) * 1.7, even: 1, ...more })
 const s: BoardState = {
@@ -17,7 +18,7 @@ const all = s.config.sounds
 
 export default {
   state: () => s,
-  summary: () => ({ value: `${all.length} ses`, detail: 'Mikrofona bağlı değil', tone: 'plain' }),
+  summary: () => ({ value: tr(`${all.length} ses`, `${all.length} sounds`), detail: tr('Mikrofona bağlı değil', 'Not on the mic'), tone: 'plain' }),
   async call(method, args, push) {
     const at = all.findIndex((x) => x.id === args.id)
     const stop = (id: number) => (s.playing = s.playing.filter((p) => p.id !== id))

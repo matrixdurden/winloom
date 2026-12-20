@@ -1,5 +1,6 @@
 import type { AudioState } from '../modules/audio/types'
 import type { MockModule } from './index'
+import { tr } from './lang'
 
 const device = (id: string, name: string, role: string, kind: AudioState['outputs'][0]['kind'], on = false) => ({ id, name, role, kind, default: on, calls: on, level: 0.6, muted: false })
 const app = (key: string, name: string, level: number, active = false) => ({ key, path: `C:\\${key}`, name, level, muted: false, active, output: null as string | null })
@@ -23,7 +24,7 @@ let timer: ReturnType<typeof setInterval> | undefined
 
 export default {
   state: () => s,
-  summary: () => ({ value: s.outputs.find((d) => d.default)!.name, detail: '%60 · mikrofon açık', tone: 'plain' }),
+  summary: () => ({ value: s.outputs.find((d) => d.default)!.name, detail: tr('%60 · mikrofon açık', '60% · mic on'), tone: 'plain' }),
   call(method, args, _push, emit) {
     const list = s.outputs.some((d) => d.id === args.id) ? s.outputs : s.inputs
     const one = list.find((d) => d.id === args.id)

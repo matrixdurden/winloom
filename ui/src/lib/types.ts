@@ -39,9 +39,20 @@ export interface Prefs {
   on: string[]
   order: string[]
   autostart: boolean
+  auto_update: boolean
   theme: unknown
   shortcuts: Shortcut[]
   welcomed: boolean
+}
+
+export interface Update {
+  phase: 'idle' | 'checking' | 'latest' | 'available' | 'downloading' | 'ready' | 'error'
+  latest: string | null
+  notes: string | null
+  url: string | null
+  error: string | null
+  checked: number | null
+  enabled: boolean
 }
 
 export interface Snapshot {
@@ -52,6 +63,7 @@ export interface Snapshot {
   prefs: Prefs
   shortcut_errors: (string | null)[]
   modules: ModuleInfo[]
+  update: Update
 }
 
 /** Modülün arayüzdeki tanımı: `src/modules/<id>/index.ts`. */

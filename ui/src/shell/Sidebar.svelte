@@ -81,7 +81,7 @@
   </div>
   {@render item('modules', t('Modules', 'Modüller'), LayoutGrid)}
   {@render item('themes', t('Appearance', 'Görünüm'), Palette)}
-  {@render item('settings', t('Settings', 'Ayarlar'), Settings)}
+  {@render item('settings', t('Settings', 'Ayarlar'), Settings, app.snap.update.phase === 'ready' ? 'good' : undefined)}
 </nav>
 
 <style>

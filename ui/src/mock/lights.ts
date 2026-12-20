@@ -1,5 +1,6 @@
 import type { LightsState, Look } from '../modules/lights/types'
 import type { MockModule } from './index'
+import { tr } from './lang'
 
 const look = (color: string, brightness: number, effect = 0, speed = 0.5): Look => ({ on: true, color, brightness, effect, speed, reverse: false })
 const scene = (id: string, en: string, tr: string, l: Look, own = false) => ({ id, name: { en, tr }, look: l, own })
@@ -30,7 +31,7 @@ const effects = ['Magic', 'Red wave', 'Blue wave', 'Rainbow', 'Meteor'].map((en,
 
 export default {
   state: () => s,
-  summary: () => ({ value: 'Açık', detail: '60%', tone: 'good' }),
+  summary: () => ({ value: tr('Açık', 'On'), detail: '60%', tone: 'good' }),
   actions: [{ method: 'toggle', args: null, title: { en: 'Lights: on / off', tr: 'Işıklar: aç / kapa' }, tray: true }],
   call(method, a) {
     const some = s.lights.filter((x) => a?.address == null || x.address === a.address)

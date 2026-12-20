@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { FolderOpen, Plus, Settings, Trash2 } from '@lucide/svelte'
+  import { Download, FolderOpen, Plus, RefreshCw, RotateCw, Settings, Trash2 } from '@lucide/svelte'
   import { app, command, module, ordered, setPrefs, t, toast } from '$lib/app.svelte'
   import type { Shortcut } from '$lib/types'
   import { Button, Dialog, Empty, KeyInput, Page, Row, Section, Seg, Select, Toggle } from '$kit'
@@ -24,6 +24,36 @@
   $effect(() => {
     if (tab === 'log') command<string[]>('logs').then((l) => (lines = l ?? []))
   })
+
+  // Güncelleme.
+  const u = $derived(app.snap.update)
+  const ago = (at: number) => {
+    const min = Math.round((Date.now() / 1000 - at) / 60)
+    if (min < 1) return t('just now', 'az önce')
+    if (min < 60) return t(`${min} min ago`, `${min} dk önce`)
+    const h = Math.round(min / 60)
+    return h < 24 ? t(`${h} h ago`, `${h} sa önce`) : new Date(at * 1000).toLocaleDateString(t('en-GB', 'tr-TR'))
+  }
+  const updateTitle = $derived.by(() => {
+    if (!u.enabled) return t('Updates', 'Güncellemeler')
+    switch (u.phase) {
+      case 'checking': return t('Looking for a new version…', 'Yeni sürüme bakılıyor…')
+      case 'downloading': return t(`Downloading winloom ${u.latest}…`, `winloom ${u.latest} indiriliyor…`)
+      case 'ready': return t(`winloom ${u.latest} is ready`, `winloom ${u.latest} hazır`)
+      case 'available': return t(`winloom ${u.latest} is out`, `winloom ${u.latest} çıktı`)
+      case 'error': return t('Could not look for updates', 'Güncellemeye bakılamadı')
+      default: return t(`winloom ${app.snap.version} is up to date`, `winloom ${app.snap.version} güncel`)
+    }
+  })
+  const updateSub = $derived.by(() => {
+    if (!u.enabled) return t('Only the installed winloom updates itself', 'Yalnızca kurulu winloom kendini günceller')
+    if (u.phase === 'error') return u.error ?? undefined
+    if (u.phase === 'ready') return t('It installs the next time winloom starts', 'winloom bir sonraki açılışta kurar')
+    return u.checked ? t(`Checked ${ago(u.checked)}`, `Son bakış ${ago(u.checked)}`) : undefined
+  })
+  /** Yayın notlarının madde satırları. */
+  const notes = $derived((u.notes ?? '').split('\n').map((l) => l.replace(/^\s*[-*]\s+/, '').replace(/\*\*/g, '').trim()).filter((l) => l && !l.startsWith('#')).slice(0, 6))
+  const busy = $derived(u.phase === 'checking' || u.phase === 'downloading')
 
   let removing = $state(false)
   let picker = $state<HTMLInputElement>()
@@ -55,6 +85,26 @@
       </Row>
       <Row title={t('Start with Windows', 'Windows ile başla')} sub={t('Waits in the tray; the weekly plan needs winloom to be running', 'Tepside bekler; haftalık düzen winloom çalışırken işler')}>
         <Toggle label={t('Start with Windows', 'Windows ile başla')} on={p.autostart} onchange={(autostart) => setPrefs({ autostart })} />
+      </Row>
+    </Section>
+    <Section title={t('Updates', 'Güncellemeler')}>
+      <Row title={updateTitle} sub={updateSub} bad={u.phase === 'error'}>
+        {#if u.phase === 'ready'}
+          <Button kind="primary" icon={RotateCw} onclick={() => command('update_restart')}>{t('Restart and install', 'Yeniden başlat ve kur')}</Button>
+        {:else if u.phase === 'available'}
+          <Button kind="primary" icon={Download} onclick={() => command('update_check', { download: true })}>{t('Download', 'İndir')}</Button>
+        {:else if u.enabled}
+          <Button icon={RefreshCw} disabled={busy} onclick={() => command('update_check', { download: p.auto_update })}>{t('Check now', 'Şimdi bak')}</Button>
+        {/if}
+      </Row>
+      {#if (u.phase === 'ready' || u.phase === 'available') && notes.length}
+        <Row title={t('What is new', 'Neler yeni')}>
+          {#snippet below()}<ul>{#each notes as n}<li>{n}</li>{/each}</ul>{/snippet}
+          {#if u.url}<Button kind="ghost" onclick={() => command('open', { target: u.url })}>GitHub</Button>{/if}
+        </Row>
+      {/if}
+      <Row title={t('Download new versions by themselves', 'Yeni sürümleri kendiliğinden indir')} sub={t('From GitHub, checked against their SHA-256', 'GitHub’dan, SHA-256 özetiyle doğrulanarak')}>
+        <Toggle label={t('Download new versions by themselves', 'Yeni sürümleri kendiliğinden indir')} on={p.auto_update} disabled={!u.enabled} onchange={(auto_update) => setPrefs({ auto_update })} />
       </Row>
     </Section>
     <Section title={t('Your settings', 'Ayarların')}>
@@ -108,5 +158,6 @@
 {/if}
 
 <style>
+  ul { margin: 0 16px 12px; padding-left: 18px; color: var(--muted); font-size: 0.92rem; line-height: 1.6; }
   pre { margin: 0; font-size: 0.82rem; line-height: 1.6; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>

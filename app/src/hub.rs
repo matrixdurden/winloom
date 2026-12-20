@@ -168,6 +168,7 @@ impl Hub {
             "prefs": self.prefs.get(),
             "shortcut_errors": *self.shortcut_errors.lock().unwrap(),
             "modules": modules,
+            "update": crate::update::json(),
         })
     }
 

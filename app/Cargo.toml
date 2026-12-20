@@ -1,0 +1,44 @@
+[package]
+name = "winloom"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Testler modüllerde; bu ikili WebView2Loader.dll yanında olmadan açılmaz.
+[[bin]]
+name = "winloom"
+path = "src/main.rs"
+test = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+winloom-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tauri = { version = "2", features = ["tray-icon", "image-png", "protocol-asset", "custom-protocol"] }
+tauri-plugin-single-instance = "2"
+tauri-plugin-notification = "2"
+
+# Modüller: yeni modül buraya ve src/registry.rs'ye birer satır.
+audio = { path = "../crates/modules/audio" }
+battery = { path = "../crates/modules/battery" }
+clicker = { path = "../crates/modules/clicker" }
+dock = { path = "../crates/modules/dock" }
+lights = { path = "../crates/modules/lights" }
+screenshot = { path = "../crates/modules/screenshot" }
+soundboard = { path = "../crates/modules/soundboard" }
+tunnel = { path = "../crates/modules/tunnel" }
+wallpaper = { path = "../crates/modules/wallpaper" }
+
+[dependencies.windows]
+workspace = true
+features = [
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Registry",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+]

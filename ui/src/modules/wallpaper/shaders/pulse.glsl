@@ -1,0 +1,51 @@
+// ad: Pulse
+// ad.tr: Nabız
+// fps: 60
+// param tint "Color" "Renk": #ff6ec7
+// param sensitivity "Sensitivity" "Hassasiyet": 1.0 [0.3, 3]
+//
+// Müzikle nefes alan tek bir halka. Bas vuruşları halkayı büyütüp parlatır, frekanslar onu
+// yumuşakça dalgalandırır (üstte bas, altta tiz, iki yan ayna). Müzik yokken de sakin sakin
+// soluk alır. Koyu zemin, tek renk, yumuşak ışıma: başka bir şey yok.
+// iAudio: 1. satır (y = 0.25) spektrum.
+
+float spectrum(float x) { return texture(iAudio, vec2(x, 0.25)).r; }
+
+// Geniş ortalama: halka tek bir kutunun sıçramasıyla kırılmasın, dalgalar yumuşak kalsın.
+float band(float x) {
+    float s = 0.0;
+    for (int i = -3; i <= 3; i++) {
+        s += spectrum(x + float(i) * 0.008);
+    }
+    return s / 7.0;
+}
+
+void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+    vec2 uv = (fragCoord - 0.5 * iResolution.xy) / iResolution.y;
+    float r = length(uv);
+
+    float bass = (spectrum(0.01) + spectrum(0.02) + spectrum(0.03) + spectrum(0.05)) * 0.25;
+    bass = clamp(bass * bass * sensitivity, 0.0, 1.2);
+
+    // Üstten açı → 0 (üst) .. 1 (alt); kulak logaritmik duyar, basa daha çok yer.
+    float f = abs(atan(uv.x, uv.y)) / 3.14159265;
+    float amp = band(0.01 + f * f * 0.40) * sensitivity;
+
+    // Sessizlikte de nefes: yavaş bir sinüs.
+    float breath = 0.006 * sin(iTime * 1.1);
+    float ringR = 0.22 + breath + bass * 0.05 + amp * 0.05;
+    float d = abs(r - ringR);
+
+    float px = 1.0 / iResolution.y;
+    float width = 0.0025 + amp * 0.004;
+    float line = smoothstep(width + px, width - px, d);
+    float glow = exp(-d * (38.0 - bass * 12.0));
+
+    vec3 col = vec3(0.018, 0.016, 0.024) + tint * 0.05 * exp(-r * 2.2);
+    col += tint * (line * (0.75 + 0.5 * bass) + glow * (0.22 + 0.35 * bass));
+    // İç dolgu: vuruşta hafifçe dolar.
+    col += tint * smoothstep(ringR, 0.0, r) * (0.03 + 0.10 * bass);
+
+    col *= 1.0 - 0.3 * dot(uv, uv);
+    fragColor = vec4(col, 1.0);
+}

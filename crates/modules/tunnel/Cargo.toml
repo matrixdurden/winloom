@@ -1,0 +1,27 @@
+[package]
+name = "tunnel"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+winloom-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+base64 = "0.22"
+native-tls = "0.2"
+
+[dependencies.windows]
+workspace = true
+features = [
+    "Win32_Foundation",
+    "Win32_Networking_NetworkListManager",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_System_Com",
+    "Win32_System_Ole",
+    "Win32_System_Services",
+    "Win32_System_TaskScheduler",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+]

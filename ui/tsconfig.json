@@ -1,0 +1,15 @@
+{
+  "contentMappers": [{ "package": "@sveltejs/ts-content-mapper" }],
+  "extends": "@tsconfig/svelte/tsconfig.json",
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "types": ["svelte", "vite/client"],
+    "strict": true,
+    "noUnusedLocals": true,
+    "skipLibCheck": true,
+    "paths": { "$lib/*": ["./src/lib/*"], "$kit/*": ["./src/kit/*"], "$kit": ["./src/kit/index.ts"] }
+  },
+  "include": ["src/**/*.ts", "src/**/*.svelte"]
+}

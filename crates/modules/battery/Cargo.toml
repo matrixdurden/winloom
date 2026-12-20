@@ -1,0 +1,27 @@
+[package]
+name = "battery"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+winloom-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dependencies.windows]
+workspace = true
+features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Com",
+    "Win32_System_Ole",
+    "Win32_System_Power",
+    "Win32_System_Registry",
+    "Win32_System_Rpc",
+    "Win32_System_SystemInformation",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_System_Wmi",
+]

@@ -1,0 +1,5 @@
+/target
+/ui/dist
+/ui/node_modules
+/app/gen/schemas
+/dist

@@ -4,8 +4,8 @@
   import { untrack } from 'svelte'
   import { app, call } from '$lib/app.svelte'
   import { Engine, type Inputs, type Photo } from './engine'
-  import { filled, needs, parse, ShaderError, type Source, type Values } from './format'
-  import { codeOf, videoParams, type Run, type WallpaperState } from './list'
+  import { filled, needs, parse, ShaderError, type Needs, type Source, type Values } from './format'
+  import { codeOf, fileUrl, SELF, videoCode, type Run, type WallpaperState } from './list'
 
   interface Props {
     id: string
@@ -16,14 +16,18 @@
     run?: Run
     fps?: number
     scale?: number
+    /** Zaman buradan başlar (yazarken her derlemede başa dönmesin). */
+    from?: number
     inputs: () => Inputs
-    onready?: (needs: { audio: boolean; mouse: boolean; weather: boolean }) => void
+    onready?: (needs: Needs) => void
     onfail?: (e: ShaderError) => void
-    onframe?: () => void
+    /** Çizimi durdurmayan sorun: eksik dosya, verilmeyen izin. */
+    ontrouble?: (text: string) => void
+    onframe?: (engine: Engine) => void
     /** 16×9 parlaklık haritası: üstteki yazılar açık mı koyu mu olsun. */
     onlight?: (grid: number[]) => void
   }
-  let { id, s, values, code, run = 'on', fps = 30, scale = 1, inputs, onready, onfail, onframe, onlight }: Props = $props()
+  let { id, s, values, code, run = 'on', fps = 30, scale = 1, from = 0, inputs, onready, onfail, ontrouble, onframe, onlight }: Props = $props()
 
   const media = $derived(s.media.find((m) => m.id === id))
   const slides = $derived(id === 'photos' || media?.video === false)
@@ -31,10 +35,11 @@
   const next = $derived(id === 'photos' ? s.show.next : null)
 
   let canvas = $state<HTMLCanvasElement>()
-  let video = $state<HTMLVideoElement>()
   let source = $state.raw<Source | null>(null)
   let text = $state.raw('')
   let engine: Engine | null = null
+  /** Kanalların dosyaları gelmeden çizilmez. */
+  let filledUp = false
   let ready = $state(false)
 
   const v = $derived(source ? filled(source.params, values) : {})
@@ -51,7 +56,7 @@
 
   async function load() {
     try {
-      text = code ?? (media?.video ? videoParams : slides ? codeOf('photos')! : (codeOf(id) ?? (await call<string>('wallpaper', 'shader', { id }))))
+      text = code ?? (media?.video ? videoCode : slides ? codeOf('photos')! : (codeOf(id) ?? (await call<string>('wallpaper', 'shader', { id }))))
       source = parse(text)
     } catch (e) {
       fail(e)
@@ -60,45 +65,78 @@
   load()
 
   // --- Shader ---
+  let broken = false
+  function make(box: HTMLCanvasElement, src: Source) {
+    broken = false
+    const e = new Engine(box, src, {
+      url: (file) => (file === SELF ? media?.url : fileUrl(file)),
+      // Videonun kendisi açılmıyorsa gösterilecek bir şey yoktur.
+      trouble: (text) => (media?.video ? ((broken = true), fail(new ShaderError(0, text))) : ontrouble?.(text)),
+    })
+    e.time = from
+    return e
+  }
   let timer: ReturnType<typeof setTimeout> | undefined
   let raf = 0
   let due = 0
   const halt = () => (clearTimeout(timer), cancelAnimationFrame(raf), (raf = 0))
   const rate = $derived(Math.min(fps, source?.fps ?? 999))
+  /** Videonun kendisi ekran çözünürlüğünde çizilir; ölçek ağır shader'lar için. */
+  const sharp = $derived(media?.video ? 1 : scale)
+  let dirty = true
 
   function draw(t: number) {
     raf = 0
-    if (!engine) return
-    // Sıradaki karenin vakti birikimli tutulur: 144 Hz ekranda 30 kare, 36 olmasın.
-    if (t < due - 3) return void (raf = requestAnimationFrame(draw))
-    due = Math.max(due + 1000 / rate, t)
+    if (!engine || !filledUp) return
+    const film = media?.video
+    // Sıradaki karenin vakti birikimli tutulur: 144 Hz ekranda 30 kare, 36 olmasın. Videonun kareleri
+    // ekranınkilere tam oturmaz; biraz erken gelen de çizilir ki kare atlanmasın.
+    if (t < due - (film ? 9 : 3)) return again(t)
+    const now = inputs()
+    // Videonun yeni karesi yoksa eskisi yeniden çizilmez, yenisi beklenir.
+    if (!engine.pull(now) && film && !dirty) return again(t)
+    dirty = false
+    const every = 1000 / rate
+    due = t > due + every ? t + every : due + every
     const moving = step(t)
-    engine.draw(t, inputs())
-    onframe?.()
+    engine.draw(t, now)
+    onframe?.(engine)
     done()
     if (lit < t) light()
     // Hareketsiz fotoğraf bir kez çizilir; sonraki geçişe kadar ekran kartı boş durur.
-    if (run === 'on' && (moving || !slides || v.motion)) {
-      timer = setTimeout(() => (raf = requestAnimationFrame(draw)), Math.max(0, due - performance.now() - 8))
-    }
+    if (moving || !slides || v.motion) again(t)
+  }
+  function again(t: number) {
+    if (run !== 'on') return
+    const wait = due - t - 16
+    if (wait > 8) timer = setTimeout(() => (raf = requestAnimationFrame(draw)), wait)
+    else raf = requestAnimationFrame(draw)
   }
   function kick() {
     halt()
     due = 0
+    dirty = true
     // İlk kare dururken de çizilir: pencereler kalkınca masaüstü boş görünmesin.
-    if (engine && (run !== 'off' || !ready)) raf = requestAnimationFrame(draw)
+    if (engine && filledUp && (run !== 'off' || !ready)) raf = requestAnimationFrame(draw)
   }
 
   $effect(() => {
-    if (!canvas || !source || media?.video) return
+    if (!canvas || !source) return
     const box = canvas
     try {
-      engine = new Engine(box, source)
+      engine = untrack(() => make(box, source!))
     } catch (e) {
       return fail(e)
     }
+    const mine = engine
+    filledUp = false
+    mine.loaded.then(() => {
+      if (engine !== mine || broken) return
+      filledUp = true
+      kick()
+    })
     const size = () => {
-      const k = devicePixelRatio * untrack(() => scale)
+      const k = devicePixelRatio * untrack(() => sharp)
       engine?.resize(box.clientWidth * k, box.clientHeight * k)
       if (engine) kick()
     }
@@ -116,8 +154,10 @@
     }
   })
   $effect(() => {
-    void [scale, canvas, source]
-    if (canvas && engine) engine.resize(canvas.clientWidth * devicePixelRatio * scale, canvas.clientHeight * devicePixelRatio * scale)
+    void [canvas, source]
+    const k = devicePixelRatio * sharp
+    if (canvas && engine) engine.resize(canvas.clientWidth * k, canvas.clientHeight * k)
+    untrack(kick)
   })
   $effect(() => {
     void [app.theme, source, canvas]
@@ -126,7 +166,8 @@
     if (untrack(() => ready)) onready?.(needs(text, v))
   })
   $effect(() => {
-    void [run, rate]
+    void [rate, canvas, source]
+    engine?.play(run === 'on')
     untrack(kick)
   })
 
@@ -180,47 +221,22 @@
     })
   })
 
-  // --- Video ---
-  $effect(() => {
-    if (!video) return
-    video.playbackRate = Number(v.rate ?? 1)
-    video.volume = Number(v.volume ?? 0)
-    video.muted = !v.volume
-    if (run === 'on') video.play().catch(() => {})
-    else video.pause()
-  })
-  $effect(() => {
-    if (!video || run !== 'on') return
-    const el = video
-    let h = el.requestVideoFrameCallback(function f() {
-      onframe?.()
-      if (lit < performance.now()) light()
-      h = el.requestVideoFrameCallback(f)
-    })
-    return () => el.cancelVideoFrameCallback(h)
-  })
-
   // --- Zeminin parlaklığı ---
   let lit = 0
   let small: CanvasRenderingContext2D | null = null
   function light() {
-    const from = video ?? canvas
-    if (!onlight || !from) return
+    if (!onlight || !canvas) return
     lit = performance.now() + 15000
     small ??= Object.assign(document.createElement('canvas'), { width: 16, height: 9 }).getContext('2d', { willReadFrequently: true })
-    small!.drawImage(from, 0, 0, 16, 9)
+    small!.drawImage(canvas, 0, 0, 16, 9)
     const d = small!.getImageData(0, 0, 16, 9).data
     onlight(Array.from({ length: 144 }, (_, i) => (d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11) / 255))
   }
 </script>
 
-{#if media?.video}
-  <video class={{ ready }} bind:this={video} src={media.url} loop muted autoplay playsinline crossorigin="anonymous" disablepictureinpicture style:object-fit={v.fit ? 'contain' : 'cover'} style:filter={v.dark ? `brightness(${1 - Number(v.dark)})` : undefined} onloadeddata={done} onerror={() => fail(video?.error?.message || 'video?')}></video>
-{:else}
-  <canvas class={{ ready }} bind:this={canvas}></canvas>
-{/if}
+<canvas class={{ ready }} bind:this={canvas}></canvas>
 
 <style>
-  canvas, video { position: absolute; inset: 0; width: 100%; height: 100%; display: block; background: #000; opacity: 0; transition: opacity 0.7s ease-out; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; background: #000; opacity: 0; transition: opacity 0.7s ease-out; }
   .ready { opacity: 1; }
 </style>

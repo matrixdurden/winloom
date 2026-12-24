@@ -125,10 +125,18 @@ takılmadan) ya da **kapalı**.
 
 ### Duvar kâğıdı
 
-- Simgelerinin arkasında video, resim, slayt ve gölgelendiriciler; her ekrana ayrı.
+<img src="docs/img/wallpaper.png" width="430" align="right" alt="Shader stüdyosu">
+
+- Simgelerinin arkasında video, resim, slayt ve shader; her ekrana ayrı.
+- **Shadertoy gibi bir shader stüdyosu**: Common, Buffer A–D, Cube A, Image ve Sound geçişleri, her birine dört kanal.
+- Kanala resmin, videon, müziğin, 360° fotoğrafın, çalan ses, mikrofon, kamera, klavye ya da hazır dokular, gökler ve
+  3B gürültü konur.
+- Başlamak için örnekler: 3B sahne, resminin 3B hâli, gökteki ayna, bulut, su, müzik, ses.
 - Gündüze bir, geceye bir; ya da haftanın her gününe bir.
 - Masaüstünde saatler ve küçük araçlar.
 - Bir pencere masaüstünü kaplayınca ya da pildeyken dinlenir.
+
+<br clear="right">
 
 ## Senin olsun
 

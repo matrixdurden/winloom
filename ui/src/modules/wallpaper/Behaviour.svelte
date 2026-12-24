@@ -16,6 +16,7 @@
   })
   const why = (w: WallpaperState['windows'][0]) => {
     if (w.error) return t(`Could not draw: ${w.error}`, `Çizilemedi: ${w.error}`)
+    if (w.trouble) return w.trouble
     if (!w.shown) return t('Getting ready…', 'Hazırlanıyor…')
     if (w.why === 'covered') return t('Resting: a window covers the desktop', 'Duruyor: bir pencere masaüstünü kaplıyor')
     if (w.why === 'battery') return t('Resting: on battery', 'Duruyor: pildesin')
@@ -29,7 +30,7 @@
 
 <Section title={t('Now', 'Şu an')}>
   {#each s.windows as w, i (w.label)}
-    <Row title={s.windows.length > 1 ? t(`Screen ${i + 1}`, `Ekran ${i + 1}`) : t('Desktop', 'Masaüstü')} sub={why(w)} bad={!!w.error} />
+    <Row title={s.windows.length > 1 ? t(`Screen ${i + 1}`, `Ekran ${i + 1}`) : t('Desktop', 'Masaüstü')} sub={why(w)} bad={!!(w.error || w.trouble)} />
   {:else}
     <Row title={t('Desktop', 'Masaüstü')} sub={s.error ?? t('Windows’ own wallpaper is showing', 'Windows’un kendi duvar kâğıdı görünüyor')} bad={!!s.error} />
   {/each}

@@ -1,20 +1,23 @@
-//! Ekran görüntüsü: ekran donar, üstünde alan seçilip çizilir (`ui/src/windows/shot.svelte`); sonuç panoya,
-//! dosyaya ya da ekrana iğnelenmiş küçük bir pencereye (`pin.svelte`) gider.
+//! Ekran görüntüsü: ekran donar (`veil`), üstünde alan seçilip çizilir (`ui/src/windows/shot.svelte`); sonuç
+//! panoya, dosyaya ya da ekrana iğnelenmiş küçük bir pencereye (`pin.svelte`) gider.
 
 mod grab;
 mod out;
+mod picture;
+mod veil;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::*;
+use picture::Picture;
 use winloom_core::{Action, Ctx, Def, Module, Store, Summary, Text, Tone, WindowSpec, arg, log, t};
 
 pub static MODULE: Def = Def { id: "screenshot", create, keys: &[("area", "PrintScreen")], ..Def::BASE };
@@ -48,12 +51,26 @@ struct Pin {
     size: (i32, i32),
 }
 
+/// Donmuş ekran.
+struct Frozen {
+    scene: grab::Scene,
+    frame: Arc<grab::Frame>,
+    file: PathBuf,
+    /// Dosya yazıldı mı.
+    written: bool,
+    /// Seçimden önce öndeki pencere: bitince ona dönülür.
+    front: isize,
+}
+
 struct Shots {
     ctx: Ctx,
     config: Store<Config>,
-    /// Donmuş ekran; seçim sürerken dolu.
-    scene: Mutex<Option<(grab::Scene, PathBuf)>>,
-    window: Mutex<isize>,
+    /// Seçim sürerken dolu.
+    scene: Mutex<Option<Frozen>>,
+    veil: Mutex<Option<Arc<veil::Veil>>>,
+    /// Seçim sayfasının penceresi ve en son konduğu yer.
+    window: Mutex<(isize, grab::Area)>,
+    stopped: AtomicBool,
     /// Son seçilen alan: aynısını yeniden çekmek için.
     last: Mutex<Option<grab::Area>>,
     pins: Mutex<BTreeMap<String, Pin>>,
@@ -61,15 +78,32 @@ struct Shots {
 }
 
 fn create(ctx: Ctx) -> Result<Arc<dyn Module>, String> {
-    Ok(Arc::new(Shots {
+    let shots = Arc::new(Shots {
         config: ctx.store("config"),
         scene: Mutex::default(),
+        veil: Mutex::default(),
         window: Mutex::default(),
+        stopped: AtomicBool::new(false),
         last: Mutex::default(),
         pins: Mutex::default(),
         number: AtomicU32::new(0),
         ctx,
-    }))
+    });
+    // Seçim sayfası önceden hazırlanır ki ilk basışta beklenmesin; açılışın kalabalığına girmesin.
+    let me = shots.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(3));
+        if me.stopped.load(Relaxed) {
+            return;
+        }
+        let scene = grab::scene();
+        if let Err(e) = me.veil().and_then(|_| me.prepare(&scene)) {
+            log!("ekran görüntüsü hazırlanamadı: {e}");
+        }
+        // İlk kopya sürücüyü uyandırır; o da şimdi olsun.
+        let _ = grab::Frame::take(&scene, false);
+    });
+    Ok(shots)
 }
 
 impl Shots {
@@ -84,44 +118,96 @@ impl Shots {
         dir.join(format!("{kind}-{}-{}.{ext}", std::process::id(), self.number.fetch_add(1, Relaxed)))
     }
 
-    /// Ekranı dondurur ve seçim penceresini hazırlar; pencere görüntüyü çizince `ready` ile görünür.
+    fn veil(&self) -> Result<Arc<veil::Veil>, String> {
+        let mut v = self.veil.lock().unwrap();
+        if v.is_none() {
+            *v = Some(Arc::new(veil::Veil::new()?));
+        }
+        Ok(v.clone().unwrap())
+    }
+
+    /// Seçim sayfasını ekranların üstüne, örtülü olarak yerleştirir. Yeri değişmediyse hiçbir şey yapmaz.
+    fn prepare(&self, s: &grab::Scene) -> Result<isize, String> {
+        let mut w = self.window.lock().unwrap();
+        let place = [s.origin.0, s.origin.1, s.size.0, s.size.1];
+        if w.0 != 0 && w.1 == place && unsafe { IsWindow(Some(HWND(w.0 as *mut _))) }.as_bool() {
+            return Ok(w.0);
+        }
+        let spec = WindowSpec { label: "shot".into(), view: "shot", x: place[0], y: place[1], w: place[2] as u32, h: place[3] as u32, topmost: true, focusable: true, visible: false };
+        let h = self.ctx.host.open_window(spec)?;
+        veil::ready(h);
+        *w = (h, place);
+        Ok(h)
+    }
+
+    /// Ekranı dondurur: görüntü ve seçim sayfası birlikte belirir, sayfa pikselleri sonradan okur.
     fn freeze(&self) -> Result<(), String> {
-        if self.scene.lock().unwrap().is_some() {
+        let c = self.config.get();
+        if c.delay > 0 && self.scene.lock().unwrap().is_none() {
+            std::thread::sleep(Duration::from_secs(c.delay.min(30) as u64));
+        }
+        let at = Instant::now();
+        let mut slot = self.scene.lock().unwrap();
+        if slot.is_some() {
             return Ok(());
         }
-        let c = self.config.get();
-        std::thread::sleep(Duration::from_secs(c.delay.min(30) as u64));
-        let s = grab::scene();
+        let front = unsafe { GetForegroundWindow() }.0 as isize;
+        let scene = grab::scene();
+        let frame = Arc::new(grab::Frame::take(&scene, c.cursor)?);
+        let taken = at.elapsed();
         let file = self.temp("ekran", "bmp");
-        grab::write_bmp(&file, s.size, &grab::pixels(&s, c.cursor)?).map_err(|e| e.to_string())?;
-        let spec = WindowSpec { label: "shot".into(), view: "shot", x: s.origin.0, y: s.origin.1, w: s.size.0 as u32, h: s.size.1 as u32, topmost: true, focusable: true, visible: false };
-        *self.scene.lock().unwrap() = Some((s, file));
-        match self.ctx.host.open_window(spec) {
-            Ok(h) => *self.window.lock().unwrap() = h,
-            Err(e) => {
-                self.thaw();
-                return Err(e);
+        *slot = Some(Frozen { scene: scene.clone(), frame: frame.clone(), file: file.clone(), written: false, front });
+        drop(slot);
+        let shown = || -> Result<(), String> {
+            self.veil()?.show(&scene, frame.clone());
+            let h = self.prepare(&scene)?;
+            self.ctx.emit("frozen", self.frozen());
+            unsafe {
+                let _ = SetWindowPos(HWND(h as *mut _), Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                veil::cloak(h, false);
             }
+            veil::focus(h);
+            Ok(())
+        };
+        shown().inspect_err(|_| self.thaw())?;
+        let took = at.elapsed();
+        if took > Duration::from_millis(250) {
+            log!("ekran görüntüsü geç açıldı: {} ms (kopya {} ms)", took.as_millis(), taken.as_millis());
         }
-        // Pencere önceden açıksa olayı duyar; yeni açılıyorsa hazır olunca `frozen`'ı kendisi sorar.
-        self.ctx.emit("frozen", self.frozen());
+        grab::write_bmp(&file, &frame).map_err(|e| e.to_string())?;
+        // Bu arada vazgeçildiyse dosya da gider.
+        let mut slot = self.scene.lock().unwrap();
+        if let Some(f) = slot.as_mut().filter(|f| f.file == file) {
+            f.written = true;
+            drop(slot);
+            self.ctx.emit("pixels", json!(self.ctx.host.asset(&file)));
+        } else {
+            let _ = std::fs::remove_file(&file);
+        }
         Ok(())
     }
 
     fn frozen(&self) -> Value {
         match self.scene.lock().unwrap().as_ref() {
-            Some((s, file)) => json!({ "url": self.ctx.host.asset(file), "scene": s, "tools": self.config.with(|c| c.tools.clone()) }),
+            Some(f) => json!({ "url": f.written.then(|| self.ctx.host.asset(&f.file)), "scene": f.scene, "tools": self.config.with(|c| c.tools.clone()) }),
             None => Value::Null,
         }
     }
 
     fn thaw(&self) {
-        let h = *self.window.lock().unwrap();
+        let h = self.window.lock().unwrap().0;
         if h != 0 {
-            let _ = unsafe { ShowWindow(HWND(h as *mut _), SW_HIDE) };
+            veil::cloak(h, true);
         }
-        if let Some((_, file)) = self.scene.lock().unwrap().take() {
-            let _ = std::fs::remove_file(file);
+        if let Some(v) = self.veil.lock().unwrap().as_ref() {
+            v.hide();
+        }
+        if let Some(f) = self.scene.lock().unwrap().take() {
+            // Örtülen pencere odağı bırakmaz.
+            if unsafe { GetForegroundWindow() }.0 as isize == h {
+                let _ = unsafe { SetForegroundWindow(HWND(f.front as *mut _)) };
+            }
+            let _ = std::fs::remove_file(f.file);
         }
     }
 
@@ -132,31 +218,38 @@ impl Shots {
         let s = grab::scene();
         let (cx, cy) = s.cursor;
         let a = area.or_else(|| s.monitors.iter().copied().find(|m| cx >= m[0] && cy >= m[1] && cx < m[0] + m[2] && cy < m[1] + m[3])).ok_or("ekran?")?;
-        let png = crop(&grab::pixels(&s, c.cursor)?, s.size, a)?;
-        self.deliver("copy", &png, a)
+        let p = Picture::crop(&grab::Frame::take(&s, c.cursor)?, a)?;
+        self.deliver("copy", &p, a)
     }
 
-    fn deliver(&self, how: &str, png: &[u8], area: grab::Area) -> Result<(), String> {
+    fn deliver(&self, how: &str, p: &Picture, area: grab::Area) -> Result<(), String> {
         let c = self.config.get();
         *self.last.lock().unwrap() = Some(area);
         let mut said = Vec::new();
         let mut file = None;
+        // Pano önce dolar: hemen yapıştırmak isteyen dosyanın sıkıştırılmasını beklemez.
+        let copied = how == "copy";
+        if copied {
+            out::copy(p)?;
+        }
         if how == "save" || (how == "copy" && c.always_save) {
             file = Some(out::file_in(&self.folder()));
         } else if how == "saveas" {
-            let Some(p) = out::ask_file(*self.window.lock().unwrap(), &self.folder()) else { return Err(String::new()) };
+            let Some(p) = out::ask_file(self.window.lock().unwrap().0, &self.folder()) else { return Err(String::new()) };
             file = Some(p);
         }
-        if let Some(p) = &file {
-            out::save(p, png)?;
-            said.push(p.display().to_string());
+        if let Some(path) = &file {
+            out::save(path, p.png())?;
+            said.push(path.display().to_string());
         }
-        if how == "copy" || (file.is_some() && c.always_copy) {
-            out::copy(png)?;
+        if copied || (file.is_some() && c.always_copy) {
+            if !copied {
+                out::copy(p)?;
+            }
             said.insert(0, t!("Copied", "Kopyalandı").into());
         }
         if how == "pin" {
-            self.pin(png, area)?;
+            self.pin(p.png(), area)?;
         } else if c.notify {
             self.ctx.host.notify(t!("Screenshot", "Ekran görüntüsü"), &said.join(" · "));
         }
@@ -199,30 +292,6 @@ impl Shots {
     }
 }
 
-/// 24 bitlik alttan üste görüntünün bir parçasını PNG yapar.
-fn crop(px: &[u8], (w, h): (i32, i32), [x, y, cw, ch]: grab::Area) -> Result<Vec<u8>, String> {
-    let (x0, y0) = (x.clamp(0, w), y.clamp(0, h));
-    let (x1, y1) = ((x + cw).clamp(x0, w), (y + ch).clamp(y0, h));
-    let (cw, ch) = ((x1 - x0) as usize, (y1 - y0) as usize);
-    if cw == 0 || ch == 0 {
-        return Err(t!("That area is off the screen now", "O alan artık ekranın dışında").into());
-    }
-    let stride = (w as usize * 3).next_multiple_of(4);
-    let mut rgb = Vec::with_capacity(cw * ch * 3);
-    for row in y0..y1 {
-        let start = (h - 1 - row) as usize * stride + x0 as usize * 3;
-        for p in px[start..start + cw * 3].chunks_exact(3) {
-            rgb.extend([p[2], p[1], p[0]]);
-        }
-    }
-    let mut out = Vec::new();
-    let mut e = png::Encoder::new(&mut out, cw as u32, ch as u32);
-    e.set_color(png::ColorType::Rgb);
-    e.set_compression(png::Compression::Fast);
-    e.write_header().and_then(|mut w| w.write_image_data(&rgb)).map_err(|e| e.to_string())?;
-    Ok(out)
-}
-
 impl Module for Shots {
     fn state(&self) -> Value {
         json!({ "config": self.config.get(), "folder": self.folder(), "again": self.last.lock().unwrap().is_some(), "pins": self.pins.lock().unwrap().len() })
@@ -238,28 +307,26 @@ impl Module for Shots {
                 self.direct(Some(a))?;
             }
             "frozen" => return Ok(self.frozen()),
-            "ready" => {
-                let h = HWND(*self.window.lock().unwrap() as *mut _);
-                unsafe {
-                    let _ = ShowWindow(h, SW_SHOW);
-                    let _ = SetForegroundWindow(h);
-                }
-            }
             "cancel" => self.thaw(),
             "done" => {
-                let png = STANDARD.decode(args["png"].as_str().unwrap_or_default()).map_err(|e| e.to_string())?;
                 let area = arg(args["area"].clone())?;
+                let frame = self.scene.lock().unwrap().as_ref().map(|f| f.frame.clone()).ok_or("ekran?")?;
+                let mut p = Picture::crop(&frame, area)?;
+                // Çizimler saydam bir PNG olarak gelir; çizilmediyse hiç gelmez.
+                if let Some(marks) = args["marks"].as_str() {
+                    p.lay(&STANDARD.decode(marks).map_err(|e| e.to_string())?)?;
+                }
                 let how = args["how"].as_str().unwrap_or("copy");
                 // "Farklı kaydet" vazgeçilince seçim ekranı durur; öbürlerinde önce ekran çözülür ki bekletmesin.
                 if how == "saveas" {
-                    match self.deliver(how, &png, area) {
+                    match self.deliver(how, &p, area) {
                         Err(e) if e.is_empty() => return Ok(json!(false)),
                         r => r?,
                     }
                     self.thaw();
                 } else {
                     self.thaw();
-                    if let Err(e) = self.deliver(how, &png, area) {
+                    if let Err(e) = self.deliver(how, &p, area) {
                         self.ctx.host.notify(t!("Screenshot", "Ekran görüntüsü"), &e);
                     }
                 }
@@ -279,7 +346,7 @@ impl Module for Shots {
             "recent" => return Ok(json!(self.recent())),
             "copy_file" => {
                 let p: PathBuf = arg(args["path"].clone())?;
-                out::copy(&std::fs::read(p).map_err(|e| e.to_string())?)?;
+                out::copy(&Picture::read(&p)?)?;
             }
             "pin" => {
                 let l = label();
@@ -295,7 +362,7 @@ impl Module for Shots {
             }
             "pin_copy" => {
                 let file = self.pins.lock().unwrap().get(&label()).map(|p| p.file.clone()).ok_or("iğne?")?;
-                out::copy(&std::fs::read(file).map_err(|e| e.to_string())?)?;
+                out::copy(&Picture::read(&file)?)?;
             }
             "unpin" => {
                 self.unpin(&label());
@@ -312,7 +379,9 @@ impl Module for Shots {
     }
 
     fn stop(&self) {
+        self.stopped.store(true, Relaxed);
         self.thaw();
+        self.veil.lock().unwrap().take();
         self.ctx.host.close_window("shot");
         let all: Vec<String> = self.pins.lock().unwrap().keys().cloned().collect();
         all.iter().for_each(|l| self.unpin(l));
@@ -337,24 +406,5 @@ impl Module for Shots {
         .into_iter()
         .map(|(method, en, tr, tray)| Action { method, args: json!({}), title: Text { en, tr }, tray })
         .collect()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn kirpma() {
-        // 3x2 görüntü; satırlar alttan üste, 12 bayt.
-        let mut px = vec![0u8; 24];
-        px[12 + 3..12 + 6].copy_from_slice(&[1, 2, 3]); // üst satır, ikinci piksel
-        let png = crop(&px, (3, 2), [1, 0, 5, 1]).unwrap();
-        let mut r = png::Decoder::new(std::io::Cursor::new(png)).read_info().unwrap();
-        let mut buf = vec![0; r.output_buffer_size().unwrap()];
-        let i = r.next_frame(&mut buf).unwrap();
-        assert_eq!((i.width, i.height), (2, 1));
-        assert_eq!(&buf[..3], [3, 2, 1]);
-        assert!(crop(&px, (3, 2), [9, 9, 4, 4]).is_err());
     }
 }

@@ -74,32 +74,66 @@ pub fn scene() -> Scene {
     }
 }
 
-/// Bütün ekranların 24 bitlik görüntüsü: BMP dosyasının piksel sırası (alttan üste, satırlar 4 bayta tam).
-pub fn pixels(s: &Scene, cursor: bool) -> Result<Vec<u8>, String> {
-    let (w, h) = s.size;
-    let stride = (w as usize * 3).next_multiple_of(4);
-    let mut out = vec![0u8; stride * h as usize];
-    let mut info = BITMAPINFO { bmiHeader: header(w, h, 24), ..Default::default() };
-    unsafe {
-        let screen = GetDC(None);
-        let dc = CreateCompatibleDC(Some(screen));
-        let bmp = CreateCompatibleBitmap(screen, w, h);
-        let old = SelectObject(dc, bmp.into());
-        let ok = BitBlt(dc, 0, 0, w, h, Some(screen), s.origin.0, s.origin.1, SRCCOPY | CAPTUREBLT);
-        if cursor {
-            draw_cursor(dc, s);
-        }
-        SelectObject(dc, old);
-        let lines = GetDIBits(dc, bmp, 0, h as u32, Some(out.as_mut_ptr().cast()), &mut info, DIB_RGB_COLORS);
-        let _ = DeleteObject(bmp.into());
-        let _ = DeleteDC(dc);
-        ReleaseDC(None, screen);
-        ok.map_err(|e| e.message())?;
-        if lines != h {
-            return Err("GetDIBits".into());
+/// Bütün ekranların 32 bitlik (BGRA) kopyası. Doğrudan bir DIB'e çekilir: donuk pencere de, kırpma da
+/// aynı belleği okur, arada kopya yoktur.
+pub struct Frame {
+    pub size: (i32, i32),
+    bmp: HBITMAP,
+    bits: *mut u8,
+}
+
+// Çekildikten sonra yalnızca okunur.
+unsafe impl Send for Frame {}
+unsafe impl Sync for Frame {}
+
+impl Drop for Frame {
+    fn drop(&mut self) {
+        let _ = unsafe { DeleteObject(self.bmp.into()) };
+    }
+}
+
+impl Frame {
+    pub fn take(s: &Scene, cursor: bool) -> Result<Frame, String> {
+        let (w, h) = s.size;
+        let info = BITMAPINFO { bmiHeader: header(w, -h, 32), ..Default::default() };
+        let mut bits = std::ptr::null_mut();
+        unsafe {
+            let screen = GetDC(None);
+            let dc = CreateCompatibleDC(Some(screen));
+            let made = CreateDIBSection(Some(screen), &info, DIB_RGB_COLORS, &mut bits, None, 0);
+            let done = made.map_err(|e| e.message()).and_then(|bmp| {
+                let frame = Frame { size: s.size, bmp, bits: bits.cast() };
+                let old = SelectObject(dc, bmp.into());
+                let ok = BitBlt(dc, 0, 0, w, h, Some(screen), s.origin.0, s.origin.1, SRCCOPY | CAPTUREBLT);
+                if cursor {
+                    draw_cursor(dc, s);
+                }
+                let _ = GdiFlush();
+                SelectObject(dc, old);
+                ok.map_err(|e| e.message()).map(|()| frame)
+            });
+            let _ = DeleteDC(dc);
+            ReleaseDC(None, screen);
+            // GDI saydamlığı doldurmaz.
+            done.inspect(|f| f.words().iter_mut().for_each(|p| *p |= 0xff00_0000))
         }
     }
-    Ok(out)
+
+    #[allow(clippy::mut_from_ref)]
+    unsafe fn words(&self) -> &mut [u32] {
+        unsafe { std::slice::from_raw_parts_mut(self.bits.cast(), self.size.0 as usize * self.size.1 as usize) }
+    }
+
+    /// Üstten alta BGRA.
+    pub fn bytes(&self) -> &[u8] {
+        unsafe { std::slice::from_raw_parts(self.bits, self.size.0 as usize * self.size.1 as usize * 4) }
+    }
+
+    pub fn paint(&self, dc: HDC) {
+        let (w, h) = self.size;
+        let info = BITMAPINFO { bmiHeader: header(w, -h, 32), ..Default::default() };
+        unsafe { SetDIBitsToDevice(dc, 0, 0, w as u32, h as u32, 0, 0, 0, h as u32, self.bits.cast(), &info, DIB_RGB_COLORS) };
+    }
 }
 
 pub fn header(w: i32, h: i32, bits: u16) -> BITMAPINFOHEADER {
@@ -121,22 +155,20 @@ unsafe fn draw_cursor(dc: HDC, s: &Scene) {
     }
 }
 
-pub fn write_bmp(path: &Path, (w, h): (i32, i32), px: &[u8]) -> std::io::Result<()> {
+/// Sayfa için: büyüteç, renk ve gizleme aracı pikselleri buradan okur.
+pub fn write_bmp(path: &Path, f: &Frame) -> std::io::Result<()> {
     use std::io::Write;
-    let mut f = std::fs::File::create(path)?;
-    let mut head = Vec::with_capacity(54);
-    head.extend(b"BM");
-    head.extend((54 + px.len() as u32).to_le_bytes());
-    head.extend([0; 4]);
-    head.extend(54u32.to_le_bytes());
-    head.extend(40u32.to_le_bytes());
-    head.extend(w.to_le_bytes());
-    head.extend(h.to_le_bytes());
-    head.extend(1u16.to_le_bytes());
-    head.extend(24u16.to_le_bytes());
-    head.extend([0; 24]);
-    f.write_all(&head)?;
-    f.write_all(px)
+    let px = f.bytes();
+    let head = header(f.size.0, -f.size.1, 32);
+    let mut file = std::fs::File::create(path)?;
+    let mut b = Vec::with_capacity(54);
+    b.extend(b"BM");
+    b.extend((54 + px.len() as u32).to_le_bytes());
+    b.extend([0; 4]);
+    b.extend(54u32.to_le_bytes());
+    b.extend(unsafe { std::slice::from_raw_parts((&raw const head).cast::<u8>(), 40) });
+    file.write_all(&b)?;
+    file.write_all(px)
 }
 
 #[cfg(test)]
@@ -147,8 +179,9 @@ mod tests {
     fn ekran_kopyalanir() {
         let s = scene();
         assert!(!s.monitors.is_empty() && s.size.0 > 0);
-        let px = pixels(&s, true).unwrap();
-        assert_eq!(px.len(), (s.size.0 as usize * 3).next_multiple_of(4) * s.size.1 as usize);
+        let f = Frame::take(&s, true).unwrap();
+        assert_eq!(f.bytes().len(), s.size.0 as usize * 4 * s.size.1 as usize);
+        assert!(f.bytes().chunks_exact(4).all(|p| p[3] == 255));
         println!("{s:?}");
     }
 }

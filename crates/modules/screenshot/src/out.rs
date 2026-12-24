@@ -11,6 +11,8 @@ use windows::Win32::UI::Shell::*;
 use windows::core::{PCWSTR, w};
 use winloom_core::{t, win};
 
+use crate::picture::Picture;
+
 const CF_DIB: u32 = 8;
 
 /// Resimler klasörü (OneDrive'a taşınmışsa orası).
@@ -28,9 +30,9 @@ pub fn pictures() -> PathBuf {
     }
 }
 
-/// PNG'yi panoya iki biçimde koyar: "PNG" (tarayıcı, Discord) ve DIB (Paint, Word).
-pub fn copy(png: &[u8]) -> Result<(), String> {
-    let dib = to_dib(png)?;
+/// Görüntüyü panoya iki biçimde koyar: "PNG" (tarayıcı, Discord) ve DIB (Paint, Word).
+pub fn copy(p: &Picture) -> Result<(), String> {
+    let (dib, png) = (to_dib(p), p.png());
     let e = |e: windows::core::Error| format!("{}: {}", t!("the clipboard is busy", "pano meşgul"), e.message());
     unsafe {
         // Başka bir uygulama panoyu kısa süre tutuyor olabilir.
@@ -64,25 +66,16 @@ unsafe fn global(bytes: &[u8]) -> windows::core::Result<HANDLE> {
     }
 }
 
-fn to_dib(png: &[u8]) -> Result<Vec<u8>, String> {
-    let e = |e: png::DecodingError| e.to_string();
-    let mut r = png::Decoder::new(std::io::Cursor::new(png)).read_info().map_err(e)?;
-    let mut buf = vec![0; r.output_buffer_size().ok_or("png")?];
-    let info = r.next_frame(&mut buf).map_err(e)?;
-    let n = info.color_type.samples();
-    if n < 3 || info.bit_depth != png::BitDepth::Eight {
-        return Err("png".into());
-    }
-    let (w, h) = (info.width as usize, info.height as usize);
+fn to_dib(p: &Picture) -> Vec<u8> {
+    let (w, h) = p.size;
     let head = crate::grab::header(w as i32, h as i32, 32);
     let mut out = Vec::with_capacity(40 + w * h * 4);
     out.extend(unsafe { std::slice::from_raw_parts((&raw const head).cast::<u8>(), 40) });
-    for row in buf[..w * h * n].chunks_exact(w * n).rev() {
-        for p in row.chunks_exact(n) {
-            out.extend([p[2], p[1], p[0], 255]);
-        }
+    // DIB alttan başlar.
+    for row in p.bgra.chunks_exact(w * 4).rev() {
+        out.extend_from_slice(row);
     }
-    Ok(out)
+    out
 }
 
 /// `2026-12-20 22.11.40.png`; aynı saniyede ikincisi `(2)` alır.
@@ -133,24 +126,5 @@ unsafe fn show(d: &IFileDialog, owner: isize, dir: &Path) -> Option<PathBuf> {
         let s = p.to_string().ok();
         CoTaskMemFree(Some(p.0.cast()));
         s.map(PathBuf::from)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn png_dibe_cevrilir() {
-        let mut png = Vec::new();
-        let mut e = png::Encoder::new(&mut png, 2, 2);
-        e.set_color(png::ColorType::Rgba);
-        // İlk satır kırmızı, ikinci mavi.
-        e.write_header().unwrap().write_image_data(&[255, 0, 0, 255, 255, 0, 0, 255, 0, 0, 255, 255, 0, 0, 255, 255]).unwrap();
-        let d = to_dib(&png).unwrap();
-        assert_eq!(d.len(), 40 + 16);
-        // DIB alttan başlar: önce mavi satır, BGR sırasıyla.
-        assert_eq!(&d[40..44], [255, 0, 0, 255]);
-        assert_eq!(&d[48..52], [0, 0, 255, 255]);
     }
 }

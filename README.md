@@ -75,7 +75,7 @@ or **off**.
 
 <img src="docs/img/screenshot.png" width="430" align="right" alt="Screenshot page">
 
-- Freezes the screen: drag an area or click a window.
+- Freezes the screen the moment you press: drag an area or click a window.
 - Draw on it: pen, marker, line, arrow, box, circle, text, numbered steps and blur.
 - Copy it, save it, or **pin** it on top of everything.
 - The same area again, the whole screen, a delay, the pointer.
@@ -125,10 +125,18 @@ or **off**.
 
 ### Wallpaper
 
+<img src="docs/img/wallpaper.png" width="430" align="right" alt="Shader studio">
+
 - Videos, pictures, slideshows and shaders behind your icons, separately for each screen.
+- **A shader studio like Shadertoy**: Common, Buffer A–D, Cube A, Image and Sound passes, and four channels for each.
+- A channel takes your pictures, videos and music, 360° photos, what is playing, the microphone, the camera, the
+  keyboard, or built-in textures, surroundings and 3D noise.
+- Examples to start from: a 3D scene, your picture in 3D, a mirror in the sky, a cloud, water, music, sound.
 - One for the day and one for the night, or one for each weekday.
 - Clocks and widgets on the desktop.
 - Rests when a window covers the desktop or when you are on battery.
+
+<br clear="right">
 
 ## Make it yours
 

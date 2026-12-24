@@ -1,6 +1,7 @@
 // ad: Flow
 // ad.tr: Akış
 // fps: 60
+// buffers: half
 // param speed "Speed" "Hız": 1.0 [0.2, 3]
 // param trail "Trail length" "İz uzunluğu": 0.9 [0.8, 0.97]
 // param density "Density" "Yoğunluk": 1.0 [0.3, 3]

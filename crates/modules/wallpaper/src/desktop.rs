@@ -18,6 +18,7 @@ use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows::Win32::System::Threading::AttachThreadInput;
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, PCWSTR, w};
 use winloom_core::{t, win};
@@ -272,12 +273,30 @@ unsafe fn covers(hwnd: HWND, s: &Screen, front: bool) -> bool {
     }
 }
 
-/// İmleç masaüstünün üstündeyse yeri, ekran koordinatında.
-pub fn cursor() -> Option<(i32, i32)> {
+fn held(key: i32) -> bool {
+    unsafe { GetAsyncKeyState(key) < 0 }
+}
+
+/// İmleç masaüstünün üstündeyse yeri (ekran koordinatında) ve sol düğmenin basılı olup olmadığı.
+pub fn cursor() -> Option<(i32, i32, bool)> {
     unsafe {
         let mut p = POINT::default();
         GetCursorPos(&mut p).ok()?;
         let top = GetAncestor(WindowFromPoint(p), GA_ROOT);
-        matches!(class(top).as_str(), "Progman" | "WorkerW").then_some((p.x, p.y))
+        matches!(class(top).as_str(), "Progman" | "WorkerW").then(|| {
+            // Düğmeleri değiştirilmiş farede "sol", sağdakidir.
+            let left = if GetSystemMetrics(SM_SWAPBUTTON) != 0 { VK_RBUTTON } else { VK_LBUTTON };
+            (p.x, p.y, held(left.0 as i32))
+        })
     }
+}
+
+/// Klavye okuyan shader için basılı tuşlar. Yalnızca masaüstü öndeyken: başka pencereye yazılan görülmez.
+pub fn keys() -> Vec<i32> {
+    let front = class(unsafe { GetForegroundWindow() });
+    if !matches!(front.as_str(), "Progman" | "WorkerW") {
+        return Vec::new();
+    }
+    // Sol/sağ ayrımı olan kopyalar (160–165) sayfadaki kodlarda yok.
+    (8..160).chain(166..255).filter(|k| held(*k)).collect()
 }

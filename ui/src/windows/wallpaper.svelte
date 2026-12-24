@@ -5,6 +5,7 @@
   import Layer from '../modules/wallpaper/Layer.svelte'
   import Widgets from '../modules/wallpaper/Widgets.svelte'
   import { desktopFeed } from '../modules/wallpaper/feed'
+  import type { Needs } from '../modules/wallpaper/format'
   import type { WallpaperState } from '../modules/wallpaper/list'
 
   const label = (window as { __LABEL__?: string }).__LABEL__ ?? ''
@@ -15,7 +16,9 @@
   let id = $state('')
   let running = $state<'on' | 'still' | 'off'>('on')
   $effect(() => {
-    if (win) [id, running] = [win.wallpaper, win.run]
+    if (!win) return
+    if (win.wallpaper !== id) trouble = null
+    ;[id, running] = [win.wallpaper, win.run]
   })
   const rev = $derived(s?.own.find((x) => x.id === id)?.at ?? 0)
 
@@ -24,10 +27,12 @@
   let frames = 0
   let grid = $state<number[]>([])
 
-  let last: { audio: boolean; mouse: boolean; weather: boolean } | null = null
+  let last: Needs | null = null
   let error: string | null = null
   const sky = $derived(s?.widgets.some((w) => w.kind === 'weather') ?? false)
-  const ready = () => ask('wallpaper', 'ready', { label, error, needs: { ...last, weather: last?.weather || sky } })
+  // Eksik dosya gibi sorunlar davranış sekmesinde görünür; çizim sürer.
+  let trouble: string | null = null
+  const ready = () => ask('wallpaper', 'ready', { label, error, trouble, needs: { ...last, weather: last?.weather || sky } })
   $effect(() => {
     void sky
     // İlk kareden önce haber verilmez: pencere boşken görünmesin.
@@ -60,8 +65,9 @@
         inputs={feed.read}
         onframe={() => frames++}
         onlight={(g) => (grid = g)}
+        ontrouble={(x) => ((trouble = x), last && ready())}
         onready={(n) => ((last = n), (error = null), ready())}
-        onfail={(e) => ((last = { audio: false, mouse: false, weather: false }), (error = `${e.line ? `${e.line}: ` : ''}${e.message}`), ready())}
+        onfail={(e) => ((last = { audio: false, mouse: false, keys: false, weather: false }), (error = `${e.line ? `${e.line}: ` : ''}${e.message}`), ready())}
       />
     </div>
   {/key}

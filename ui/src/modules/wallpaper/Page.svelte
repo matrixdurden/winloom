@@ -1,6 +1,6 @@
 <script lang="ts">
   import { TriangleAlert, Wallpaper } from '@lucide/svelte'
-  import { run, t } from '$lib/app.svelte'
+  import { run, t, toast } from '$lib/app.svelte'
   import { listen } from '$lib/bridge'
   import type { ModuleInfo } from '$lib/types'
   import { Note, Page, Row, Section, Select } from '$kit'
@@ -42,6 +42,11 @@
   // Pencereye bırakılan fotoğraf ve videolar.
   $effect(() => {
     const off = listen<{ paths: string[] }>('tauri://drag-drop', async ({ paths }) => {
+      if (tab === 'studio') {
+        const name = await run<string | null>('wallpaper', 'file_drop', { paths })
+        if (name) toast(t(`${name} is ready; click a channel box and choose it`, `${name} hazır; bir kanal kutusuna tıklayıp seç`))
+        return
+      }
       const x = await run<string | null>('wallpaper', 'add_files', { paths })
       if (x) choose(x)
     })

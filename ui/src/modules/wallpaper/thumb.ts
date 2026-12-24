@@ -3,7 +3,7 @@ import { call } from '$lib/app.svelte'
 import { Engine } from './engine'
 import { demoFeed } from './feed'
 import { filled, parse, type Values } from './format'
-import { codeOf } from './list'
+import { codeOf, fileUrl } from './list'
 
 const [W, H] = [480, 300]
 const done = new Map<string, Promise<string | null>>()
@@ -20,17 +20,30 @@ export function thumb(id: string, key: string, values: Values | undefined): Prom
   return done.get(k)!
 }
 
-async function draw(id: string, values: Values | undefined) {
-  const source = parse(codeOf(id) ?? (await call<string>('wallpaper', 'shader', { id })))
+const draw = async (id: string, values: Values | undefined) => paint(codeOf(id) ?? (await call<string>('wallpaper', 'shader', { id })), values)
+
+/** Kanal seçicideki hazır dokular. */
+export const sample = (code: string) => {
+  if (!done.has(code)) done.set(code, (queue = queue.then(() => paint(code, undefined).catch(() => null))) as Promise<string | null>)
+  return done.get(code)!
+}
+
+async function paint(code: string, values: Values | undefined) {
+  const source = parse(code)
   const canvas = document.createElement('canvas')
-  const e = new Engine(canvas, source)
+  const e = new Engine(canvas, source, { url: fileUrl, trouble: () => {} })
   try {
+    await e.loaded
     e.resize(W, H)
     e.set(filled(source.params, values))
     const feed = demoFeed()
     // Önceki kareyi okuyanlar (Akış) ancak birikince görünür.
-    const frames = source.passes.length > 1 ? 120 : 1
-    for (let i = 0; i < frames; i++) e.draw(i * 33 + 1, feed(), 24 + i * 0.033)
+    const frames = source.passes.filter((p) => p.id !== 'sound').length > 1 ? 120 : 1
+    for (let i = 0; i < frames; i++) {
+      const now = feed()
+      e.pull(now)
+      e.draw(i * 33 + 1, now, 24 + i * 0.033)
+    }
     const flat = Object.assign(document.createElement('canvas'), { width: W, height: H })
     flat.getContext('2d')!.drawImage(canvas, 0, 0)
     const blob = await new Promise<Blob | null>((r) => flat.toBlob(r, 'image/webp', 0.9))

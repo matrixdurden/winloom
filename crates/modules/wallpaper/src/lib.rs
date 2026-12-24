@@ -26,12 +26,12 @@ use winloom_core::{Action, Ctx, Def, Module, Store, Summary, Text, Tone, WindowS
 pub static MODULE: Def = Def { id: "wallpaper", create: |ctx| Ok(Wallpaper::start(ctx)), ..Def::BASE };
 
 /// Hazır duvar kâğıtları; gövdeleri `ui/src/modules/wallpaper/shaders/<id>.glsl`.
-const BUILTIN: &[&str] = &["aurora", "silk", "flow", "rain", "galaxy", "topo", "kilim", "horizon", "haze", "deco", "paper", "pulse"];
+const BUILTIN: &[&str] = &["aurora", "silk", "flow", "rain", "galaxy", "topo", "kilim", "horizon", "haze", "deco", "paper", "pulse", "drops", "city"];
 const PHOTOS: &str = "photos";
 
 const TICK: Duration = Duration::from_millis(500);
-/// İmleci izleyen duvar kâğıdı varken.
-const MOUSE_TICK: Duration = Duration::from_millis(33);
+/// İmleci ya da tuşları izleyen duvar kâğıdı varken.
+const MOUSE_TICK: Duration = Duration::from_millis(16);
 /// Çizmesi gereken pencereden bu kadar süre ses çıkmazsa yeniden açılır.
 const SILENT: Duration = Duration::from_secs(25);
 
@@ -119,6 +119,7 @@ impl Settings {
 struct Needs {
     audio: bool,
     mouse: bool,
+    keys: bool,
     weather: bool,
 }
 
@@ -144,6 +145,8 @@ struct Win {
     beat: Instant,
     fps: f32,
     error: Option<String>,
+    /// Çizimi durdurmayan sorun: shader'ın dosyası yerinde değil.
+    trouble: Option<String>,
 }
 
 #[derive(Default)]
@@ -212,6 +215,7 @@ impl Wallpaper {
 
     fn run(self: &Arc<Self>) {
         let (mut sound, mut looked, mut pushed, mut mouse) = (None, None::<Instant>, Value::Null, None);
+        let mut keys = Vec::new();
         let mut asked: Option<Instant> = None;
         loop {
             if looked.is_none_or(|t| t.elapsed() >= TICK) {
@@ -236,15 +240,22 @@ impl Wallpaper {
                     pushed = state;
                 }
             }
-            let wants_mouse = self.needs().mouse;
-            if wants_mouse {
+            let wants = self.needs();
+            if wants.keys {
+                let now = desktop::keys();
+                if now != keys {
+                    self.ctx.emit("keys", json!(now));
+                    keys = now;
+                }
+            }
+            if wants.mouse {
                 let at = desktop::cursor();
                 if at != mouse {
                     mouse = at;
                     self.ctx.emit("mouse", json!(at));
                 }
             }
-            if !self.stop.wait(if wants_mouse { MOUSE_TICK } else { TICK }) {
+            if !self.stop.wait(if wants.mouse || wants.keys { MOUSE_TICK } else { TICK }) {
                 return;
             }
         }
@@ -255,6 +266,7 @@ impl Wallpaper {
         self.live().wins.iter().filter(|w| w.run == Run::On).fold(Needs::default(), |a, w| Needs {
             audio: a.audio || w.needs.audio,
             mouse: a.mouse || w.needs.mouse,
+            keys: a.keys || w.needs.keys,
             weather: a.weather || w.needs.weather,
         })
     }
@@ -313,7 +325,7 @@ impl Wallpaper {
                 desktop::restack(w.hwnd);
             }
             if w.wallpaper != id {
-                w.error = None;
+                (w.error, w.trouble) = (None, None);
             }
             (w.screen, w.wallpaper) = (screen, id);
             keep.push(w);
@@ -386,7 +398,7 @@ impl Wallpaper {
             self.ctx.host.close_window(&label);
             return Err(e);
         }
-        Ok(Win { label, hwnd, screen, wallpaper, run: Run::On, why: None, shown: false, needs: Needs::default(), beat: Instant::now(), fps: 0.0, error: None })
+        Ok(Win { label, hwnd, screen, wallpaper, run: Run::On, why: None, shown: false, needs: Needs::default(), beat: Instant::now(), fps: 0.0, error: None, trouble: None })
     }
 
     /// Ayar değişti: hemen uygulanır.
@@ -427,7 +439,7 @@ impl Module for Wallpaper {
         let wins: Vec<Value> = l
             .wins
             .iter()
-            .map(|w| json!({ "label": w.label, "screen": w.screen.id, "wallpaper": w.wallpaper, "run": w.run, "why": w.why, "shown": w.shown, "error": w.error }))
+            .map(|w| json!({ "label": w.label, "screen": w.screen.id, "wallpaper": w.wallpaper, "run": w.run, "why": w.why, "shown": w.shown, "error": w.error, "trouble": w.trouble }))
             .collect();
         let url = |p: &Option<PathBuf>| p.as_ref().map(|p| self.ctx.host.asset(p));
         json!({
@@ -435,7 +447,7 @@ impl Module for Wallpaper {
             "fps": s.fps, "scale": s.scale, "paused": s.paused, "battery": s.battery, "covered": s.covered, "place": s.place,
             "photos": s.photos,
             "show": { "now": url(&l.photos.now), "next": url(&l.photos.next), "count": l.photos.count() },
-            "own": own, "media": media,
+            "own": own, "media": media, "files": self.files(),
             "screens": desktop::screens(), "windows": wins,
             "weather": l.weather, "sun": l.sun, "error": l.error,
         })
@@ -450,7 +462,7 @@ impl Module for Wallpaper {
                 let (label, needs) = (text("label")?, arg::<Needs>(args["needs"].clone())?);
                 let error: Option<String> = arg(args["error"].clone())?;
                 if let Some(w) = self.live().wins.iter_mut().find(|w| w.label == label) {
-                    (w.needs, w.error, w.beat) = (needs, error, Instant::now());
+                    (w.needs, w.error, w.trouble, w.beat) = (needs, error, arg(args["trouble"].clone())?, Instant::now());
                     // Açılmayan shader yerine Windows'un duvar kâğıdı görünsün.
                     if w.error.is_none() && !std::mem::replace(&mut w.shown, true) {
                         desktop::show(w.hwnd);
@@ -507,6 +519,10 @@ impl Module for Wallpaper {
                 std::fs::remove_file(self.shader_path(&id)?).map_err(|e| e.to_string())?;
                 self.forget(&id);
             }
+            // Shader kanallarının dosyaları.
+            "file_add" => out = json!(self.pick_files(&text("kind")?)?),
+            "file_drop" => out = json!(self.take_files(arg(args["paths"].clone())?)?),
+            "file_remove" => self.remove_file(&text("name")?)?,
             "media_remove" => self.forget(&text("id")?),
             _ => return Err(format!("{method}?")),
         }

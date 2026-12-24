@@ -36,7 +36,19 @@ export const inkOn = (hex: string) => {
   return ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 > 150 ? '#111' : '#fff'
 }
 
-export function paint(c: CanvasRenderingContext2D, base: CanvasImageSource, marks: Mark[]) {
+function path(c: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, m: Mark) {
+  const [a, b] = [m.points[0], m.points.at(-1)!]
+  c.beginPath()
+  c.moveTo(...a)
+  // Noktaların ortalarından geçen eğri: köşeli değil, elle çizilmiş gibi durur.
+  for (let i = 1; i < m.points.length - 1; i++) {
+    const [p, q] = [m.points[i], m.points[i + 1]]
+    c.quadraticCurveTo(p[0], p[1], (p[0] + q[0]) / 2, (p[1] + q[1]) / 2)
+  }
+  c.lineTo(b[0] + 0.01, b[1])
+}
+
+export function paint(c: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, base: CanvasImageSource, marks: Mark[]) {
   let step = 0
   for (const m of marks) {
     const [a, b] = [m.points[0], m.points.at(-1)!]
@@ -47,22 +59,32 @@ export function paint(c: CanvasRenderingContext2D, base: CanvasImageSource, mark
     c.lineCap = c.lineJoin = 'round'
     switch (m.tool) {
       case 'pen':
-      case 'marker':
-        if (m.tool === 'marker') {
-          c.globalCompositeOperation = 'multiply'
-          c.lineWidth = m.width * 5
-          c.lineCap = 'butt'
-        }
-        c.beginPath()
-        c.moveTo(...a)
-        // Noktaların ortalarından geçen eğri: köşeli değil, elle çizilmiş gibi durur.
-        for (let i = 1; i < m.points.length - 1; i++) {
-          const [p, q] = [m.points[i], m.points[i + 1]]
-          c.quadraticCurveTo(p[0], p[1], (p[0] + q[0]) / 2, (p[1] + q[1]) / 2)
-        }
-        c.lineTo(b[0] + 0.01, b[1])
+        path(c, m)
         c.stroke()
         break
+      case 'marker': {
+        // Alttaki yazı okunsun: çizginin geçtiği yerde ekranın kendisi renkle çarpılır.
+        c.lineWidth = m.width * 5
+        const pad = c.lineWidth
+        const xs = m.points.map((p) => p[0])
+        const ys = m.points.map((p) => p[1])
+        const [x, y] = [Math.floor(Math.min(...xs) - pad), Math.floor(Math.min(...ys) - pad)]
+        const [w, h] = [Math.ceil(Math.max(...xs) + pad) - x, Math.ceil(Math.max(...ys) + pad) - y]
+        const s = new OffscreenCanvas(w, h).getContext('2d')!
+        s.translate(-x, -y)
+        s.strokeStyle = m.color
+        s.lineWidth = m.width * 5
+        s.lineJoin = 'round'
+        path(s, m)
+        s.stroke()
+        s.globalCompositeOperation = 'multiply'
+        s.drawImage(base, x, y, w, h, x, y, w, h)
+        s.globalCompositeOperation = 'destination-in'
+        path(s, m)
+        s.stroke()
+        c.drawImage(s.canvas, x, y)
+        break
+      }
       case 'line':
         c.beginPath()
         c.moveTo(...a)

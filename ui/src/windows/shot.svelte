@@ -1,11 +1,14 @@
-<!-- Donmuş ekranın üstünde alan seçimi ve çizim. Bütün ölçüler görüntünün pikseli (`px`); CSS'e `k` ile çevrilir. -->
+<!-- Donmuş ekranın üstünde alan seçimi ve çizim. Ekranın kendisini bu sayfa değil altındaki pencere gösterir
+     (`crates/modules/screenshot/src/veil.rs`); sayfa saydamdır, hep açıktır ve yalnızca örtüsü kalkar.
+     Bütün ölçüler görüntünün pikseli (`px`); CSS'e `k` ile çevrilir. -->
 <script lang="ts">
   import { ArrowUpRight, Circle, Copy, Download, Grid2x2, Highlighter, ListOrdered, Minus, Pencil, Pin, Redo2, Square, Type, Undo2, X } from '@lucide/svelte'
   import { call, on, t } from '$lib/app.svelte'
   import { fontSize, paint, rectOf, straight, type Mark, type Rect, type Tool } from '../modules/screenshot/marks'
 
   interface Frozen {
-    url: string
+    /** Görüntü henüz yazılmadıysa boş; `pixels` ile gelir. */
+    url: string | null
     scene: { size: [number, number]; cursor: [number, number]; monitors: Rect[]; windows: Rect[] }
     tools: { tool: Tool; color: string; width: number } | null
   }
@@ -13,7 +16,6 @@
 
   let f = $state.raw<Frozen | null>(null)
   let base = $state.raw<ImageBitmap | null>(null)
-  let pixels: CanvasRenderingContext2D | null = null
   let sel = $state<Rect | null>(null)
   let settled = $state(false)
   let tool = $state<Tool | null>(null)
@@ -30,7 +32,6 @@
   let ratio = $state(devicePixelRatio)
   const k = $derived(1 / ratio)
 
-  let picture = $state<HTMLCanvasElement>()
   let layer = $state<HTMLCanvasElement>()
   let loupe = $state<HTMLCanvasElement>()
 
@@ -47,12 +48,11 @@
   ])
   const colors = ['#e2402f', '#f2b01e', '#2fa866', '#2f6be2', '#ffffff', '#111111']
 
-  async function load(next: Frozen | null) {
+  function load(next: Frozen | null) {
     if (!next) return
-    const image = await createImageBitmap(await (await fetch(next.url)).blob())
     ratio = devicePixelRatio
     f = next
-    base = image
+    base = null
     sel = null
     settled = busy = false
     marks = []
@@ -62,40 +62,49 @@
     tool = null
     mouse = next.scene.cursor
     if (next.tools) ({ color, width } = next.tools)
-    await new Promise(requestAnimationFrame)
-    draw()
-    // Görüntü gerçekten boyanmadan pencere gösterilmez: boş ya da eski kare parlamasın.
-    await new Promise((r) => requestAnimationFrame(() => setTimeout(r)))
-    call('screenshot', 'ready')
+    if (next.url) read(next.url)
   }
-  function draw() {
-    if (!picture || !layer || !base) return
-    for (const c of [picture, layer]) [c.width, c.height] = [base.width, base.height]
-    pixels = picture.getContext('2d', { willReadFrequently: true })!
-    pixels.drawImage(base, 0, 0)
+  /** Büyüteç, renk, fosforlu kalem ve gizleme aracı için ekranın pikselleri; seçim bunları beklemez. */
+  async function read(url: string) {
+    const scene = f?.scene
+    const image = await createImageBitmap(await (await fetch(url)).blob()).catch(() => null)
+    if (!image) return
+    // Bu arada kapandıysa ya da yenisi açıldıysa.
+    if (!f || f.scene !== scene) return image.close()
+    base = image
     look()
   }
+  function close() {
+    f = null
+    base?.close()
+    base = null
+    marks = gone = []
+  }
   on('screenshot', 'frozen', load)
+  on('screenshot', 'pixels', read)
   call<Frozen | null>('screenshot', 'frozen').then(load)
 
   $effect(() => {
-    if (!layer || !base) return
+    if (!layer) return
     const c = layer.getContext('2d')!
     c.clearRect(0, 0, layer.width, layer.height)
-    if (marks.length) paint(c, base, marks)
+    paint(c, base ?? blank, marks)
   })
 
-  /** İmlecin altındaki renk ve büyüteç. */
+  /** İmlecin altındaki renk ve büyüteç: 15×15 piksellik parça küçük bir tuvale alınır. */
+  const blank = new OffscreenCanvas(1, 1)
+  const bit = new OffscreenCanvas(15, 15).getContext('2d', { willReadFrequently: true })!
   function look() {
-    if (!pixels || !loupe) return
-    const [x, y] = mouse.map(Math.floor)
-    const p = pixels.getImageData(x, y, 1, 1).data
+    if (!base || !loupe) return
+    const [x, y] = [Math.min(size[0] - 1, Math.floor(mouse[0])), Math.min(size[1] - 1, Math.floor(mouse[1]))]
+    bit.fillStyle = '#000'
+    bit.fillRect(0, 0, 15, 15)
+    bit.drawImage(base, x - 7, y - 7, 15, 15, 0, 0, 15, 15)
+    const p = bit.getImageData(7, 7, 1, 1).data
     hex = '#' + [p[0], p[1], p[2]].map((v) => v.toString(16).padStart(2, '0')).join('')
     const c = loupe.getContext('2d')!
     c.imageSmoothingEnabled = false
-    c.fillStyle = '#000'
-    c.fillRect(0, 0, 120, 120)
-    c.drawImage(pixels.canvas, x - 7, y - 7, 15, 15, 0, 0, 120, 120)
+    c.drawImage(bit.canvas, 0, 0, 120, 120)
     c.strokeStyle = '#fff'
     c.strokeRect(55.5, 55.5, 9, 9)
   }
@@ -116,6 +125,13 @@
     return hit ? clip(hit) : null
   })
   const shown = $derived(sel ?? under)
+  /** Seçimin dışı: dört düz dikdörtgen. Tek büyük gölge her karede bütün ekranı yeniden boyatıyordu. */
+  const dim = $derived.by((): Rect[] => {
+    const [w, h] = size
+    if (!shown) return [[0, 0, w, h]]
+    const [x, y, sw, sh] = shown
+    return [[0, 0, w, y], [0, y + sh, w, h - y - sh], [0, y, x, sh], [x + sw, y, w - x - sw, sh]]
+  })
 
   /** Seçimin tutulan kenarları: 'n', 'se'… içi boş. */
   function edgeAt(p: Point): string | null {
@@ -159,7 +175,7 @@
   }
   function move(e: PointerEvent) {
     mouse = at(e)
-    look()
+    if (!settled) look()
     if (!drag) return
     const [dx, dy] = [mouse[0] - drag.from[0], mouse[1] - drag.from[1]]
     if (drag.kind === 'new') {
@@ -219,26 +235,29 @@
   }
 
   function cancel() {
-    f = null
+    close()
     call('screenshot', 'cancel')
   }
   async function done(how: 'copy' | 'save' | 'saveas' | 'pin') {
-    if (!sel || !picture || !layer || busy) return
+    if (!sel || busy) return
     commitText()
     busy = true
     error = ''
     try {
-      await new Promise(requestAnimationFrame)
-      const c = new OffscreenCanvas(sel[2], sel[3])
-      const x = c.getContext('2d')!
-      for (const from of [picture, layer]) x.drawImage(from, -sel[0], -sel[1])
-      const blob = await c.convertToBlob({ type: 'image/png' })
-      const png = await new Promise<string>((r) => {
-        const reader = new FileReader()
-        reader.onload = () => r((reader.result as string).split(',')[1])
-        reader.readAsDataURL(blob)
-      })
-      await call('screenshot', 'done', { how, png, area: [...sel] })
+      let drawn: string | null = null
+      if (marks.length) {
+        const c = new OffscreenCanvas(sel[2], sel[3])
+        const x = c.getContext('2d')!
+        x.translate(-sel[0], -sel[1])
+        paint(x, base ?? blank, marks)
+        const blob = await c.convertToBlob({ type: 'image/png' })
+        drawn = await new Promise<string>((r) => {
+          const reader = new FileReader()
+          reader.onload = () => r((reader.result as string).split(',')[1])
+          reader.readAsDataURL(blob)
+        })
+      }
+      if (await call<boolean>('screenshot', 'done', { how, marks: drawn, area: [...sel] })) close()
     } catch (e) {
       error = String(e)
     }
@@ -276,6 +295,7 @@
     e.preventDefault()
   }
   async function copyColor() {
+    if (!base) return
     await navigator.clipboard.writeText(hex)
     cancel()
   }
@@ -305,12 +325,12 @@
 
 <svelte:window onkeydown={key} oncontextmenu={(e) => e.preventDefault()} />
 
-{#if f && base}
+{#if f}
   <div class="all" style:cursor onpointerdown={down} onpointermove={move} onpointerup={up} onwheel={wheel} role="application" aria-label={t('Select an area', 'Alan seç')}>
-    <canvas bind:this={picture} style:width="{size[0] * k}px" style:height="{size[1] * k}px"></canvas>
-    <canvas bind:this={layer} style:width="{size[0] * k}px" style:height="{size[1] * k}px"></canvas>
+    {#if marks.length}<canvas bind:this={layer} width={size[0]} height={size[1]} style:width="{size[0] * k}px" style:height="{size[1] * k}px"></canvas>{/if}
+    {#each dim as [x, y, w, h]}<div class="dim" style:transform="translate({x * k}px, {y * k}px)" style:width="{w * k}px" style:height="{h * k}px"></div>{/each}
     {#if shown}
-      <div class={['sel', { settled }]} style:left="{shown[0] * k}px" style:top="{shown[1] * k}px" style:width="{shown[2] * k}px" style:height="{shown[3] * k}px">
+      <div class={['sel', { settled }]} style:transform="translate({shown[0] * k}px, {shown[1] * k}px)" style:width="{shown[2] * k}px" style:height="{shown[3] * k}px">
         {#if settled}{#each ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as e}<i class={e}></i>{/each}{/if}
       </div>
       {#if sel}<span class="size num" style:left="{shown[0] * k}px" style:top="{Math.max(0, shown[1] * k - 28)}px">{shown[2]} × {shown[3]}</span>{/if}
@@ -332,7 +352,7 @@
   </div>
 
   {#if !settled}
-    <div class="loupe" style:left="{loupePlace[0]}px" style:top="{loupePlace[1]}px">
+    <div class="loupe" style:transform="translate({loupePlace[0]}px, {loupePlace[1]}px)" style:visibility={base ? undefined : 'hidden'}>
       <canvas bind:this={loupe} width="120" height="120"></canvas>
       <span class="mono"><b style:background={hex}></b>{hex}</span>
     </div>
@@ -364,7 +384,8 @@
   :global(html[data-view='shot'], html[data-view='shot'] body) { background: transparent; overflow: hidden; }
   .all { position: fixed; inset: 0; overflow: hidden; user-select: none; touch-action: none; }
   .all > canvas { position: absolute; inset: 0; }
-  .sel { position: absolute; box-shadow: 0 0 0 99999px rgb(0 0 0 / 0.45); outline: 1.5px solid #fff; pointer-events: none; }
+  .dim { position: absolute; left: 0; top: 0; background: rgb(0 0 0 / 0.45); pointer-events: none; }
+  .sel { position: absolute; left: 0; top: 0; outline: 1.5px solid #fff; pointer-events: none; }
   .sel i { position: absolute; width: 9px; height: 9px; background: #fff; border: 1px solid #0006; border-radius: 2px; transform: translate(-50%, -50%); }
   .nw, .w, .sw { left: 0; }
   .n, .s { left: 50%; }
@@ -374,7 +395,7 @@
   .sw, .s, .se { top: 100%; }
   .size { position: absolute; padding: 2px 8px; border-radius: 6px; background: #000c; color: #fff; font-size: 12px; pointer-events: none; }
   textarea { position: absolute; padding: 0; margin: 0; border: 0; outline: 1px dashed #fff9; background: none; resize: none; overflow: hidden; font: 600 20px/1.25 'Hanken Grotesk Variable', 'Segoe UI', sans-serif; white-space: pre; }
-  .loupe { position: fixed; pointer-events: none; border-radius: 10px; overflow: hidden; background: #000d; box-shadow: 0 0 0 1px #fff5, 0 6px 22px #0008; }
+  .loupe { position: fixed; left: 0; top: 0; will-change: transform; pointer-events: none; border-radius: 10px; overflow: hidden; background: #000d; box-shadow: 0 0 0 1px #fff5, 0 6px 22px #0008; }
   .loupe canvas { display: block; }
   .loupe span { display: flex; align-items: center; gap: 7px; padding: 5px 9px; color: #fff; font-size: 12px; }
   .loupe b { width: 12px; height: 12px; border-radius: 3px; border: 1px solid #fff6; }

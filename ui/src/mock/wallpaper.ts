@@ -2,6 +2,19 @@ import type { WallpaperState } from '../modules/wallpaper/list'
 import type { MockModule } from './index'
 import { tr } from './lang'
 
+function scene() {
+  const c = Object.assign(document.createElement('canvas'), { width: 960, height: 600 })
+  const x = c.getContext('2d')!
+  const sky = x.createLinearGradient(0, 0, 0, 600)
+  ;[['#23305e', 0], ['#b0567a', 0.45], ['#ffb26b', 0.72], ['#2b2038', 0.73], ['#0e0b18', 1]].forEach(([v, at]) => sky.addColorStop(at as number, v as string))
+  x.fillStyle = sky
+  x.fillRect(0, 0, 960, 600)
+  x.fillStyle = '#ffe3b0'
+  x.beginPath()
+  x.arc(640, 380, 46, 0, 7)
+  x.fill()
+  return c.toDataURL('image/jpeg')
+}
 const s: WallpaperState = {
   plan: 'one',
   picks: { all: 'aurora', night: 'galaxy' },
@@ -12,8 +25,9 @@ const s: WallpaperState = {
   show: { now: null, next: null, count: 0 },
   own: [{ id: 'own:Halka', name: 'Halka', at: 1 }],
   media: [],
+  files: [{ name: 'gun-batimi.jpg', kind: 'image', url: scene() }],
   screens: [{ id: 'a', x: 0, y: 0, w: 1920, h: 1200, primary: true }],
-  windows: [{ label: 'wallpaper-1', screen: 'a', wallpaper: 'aurora', run: 'on', why: null, shown: true, error: null }],
+  windows: [{ label: 'wallpaper-1', screen: 'a', wallpaper: 'aurora', run: 'on', why: null, shown: true, error: null, trouble: null }],
   weather: { temp: 11.4, code: 61, day: true, sky: [0.8, 0.4, 0, 0] },
   sun: [502, 1058],
   error: null,

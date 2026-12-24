@@ -8,7 +8,7 @@
   import Widgets from './Widgets.svelte'
   import { demoFeed } from './feed'
   import { filled, parse, type Param, type Value, type Values } from './format'
-  import { builtin, codeOf, videoParams, type WallpaperState } from './list'
+  import { builtin, codeOf, videoCode, type WallpaperState } from './list'
 
   let { s, id, edit }: { s: WallpaperState; id: string; edit: (id: string | null, code: string) => void } = $props()
 
@@ -22,7 +22,7 @@
     const at = s.own.find((x) => x.id === id)?.at
     void at
     error = ''
-    const text = media?.video ? videoParams : slides ? codeOf('photos') : codeOf(id)
+    const text = media?.video ? videoCode : slides ? codeOf('photos') : codeOf(id)
     Promise.resolve(text ?? (id ? call<string>('wallpaper', 'shader', { id }) : ''))
       .then((c) => {
         if (want !== id) return
@@ -48,7 +48,8 @@
 
   let box = $state<HTMLElement>()
   let at = $state<[number, number] | null>(null)
-  const feed = demoFeed(() => at)
+  let down = $state(false)
+  const feed = demoFeed(() => ({ mouse: at, down }))
   const move = (e: PointerEvent) => {
     const r = box!.getBoundingClientRect()
     at = [e.clientX - r.left, e.clientY - r.top]
@@ -62,7 +63,7 @@
 {#if !id}
   <Section><Empty>{t('Windows shows its own wallpaper here. Pick another one in the gallery.', 'Burada Windows’un kendi duvar kâğıdı görünüyor. Galeriden başka birini seç.')}</Empty></Section>
 {:else}
-  <div class="preview" bind:this={box} role="presentation" onpointermove={move} onpointerleave={() => (at = null)} style:--a={big ? big.w / big.h : 1.6}>
+  <div class="preview" bind:this={box} role="presentation" onpointermove={move} onpointerdown={() => (down = true)} onpointerup={() => (down = false)} onpointerleave={() => ((at = null), (down = false))} style:--a={big ? big.w / big.h : 1.6}>
     {#key id}<Layer {id} {s} {values} fps={30} scale={0.9} inputs={feed} onlight={(g) => (grid = g)} onfail={(e) => (error = e.message)} />{/key}
     <Widgets widgets={s.widgets} weather={s.weather} {grid} />
   </div>
